@@ -14,3 +14,7 @@ __pycache__/
 # data artifacts (use git-lfs for real fixtures)
 data/**/*.ply
 data/**/*.png
+# auto-loop runtime artifacts
+scripts/auto-loop.log
+scripts/.auto-loop.lock
+scripts/.auto-loop.stop
