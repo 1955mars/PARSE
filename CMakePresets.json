@@ -7,11 +7,13 @@
       "displayName": "engine-core (no CUDA, laptop-testable)",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/engine-core",
+      "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
       "cacheVariables": {
         "CMAKE_CXX_STANDARD": "20",
         "CMAKE_BUILD_TYPE": "Debug",
         "PARSE_ENABLE_CUDA": "OFF",
-        "PARSE_BUILD_TESTS": "ON"
+        "PARSE_BUILD_TESTS": "ON",
+        "VCPKG_MANIFEST_DIR": "${sourceDir}/third_party"
       }
     },
     {

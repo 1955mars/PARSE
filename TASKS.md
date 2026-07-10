@@ -8,12 +8,13 @@ merged; own one lane; thin PR per lane; merge in the order below. `[ ]` todo `[~
 contracts → ingest → segmentation → mesh → physics → render → orchestrator
 
 ## Milestone 0
-- [~] **M0-1** scaffold repo, CMake, vcpkg manifest, `engine-core` preset, empty CI.
+- [x] **M0-1** scaffold repo, CMake, vcpkg manifest, `engine-core` preset, empty CI.
       *Lane:* contracts. *Done:* `engine-core` configures & builds the (stubbed) targets; `ctest` runs.
-      *(Scaffold provides the tree, CMake, presets, vcpkg.json, stubs — finish wiring + CI.)*
-- [~] **M0-2** define all shared types as headers + trivial tests.
+      *(Preset carries the vcpkg toolchain via $VCPKG_ROOT; root `enable_testing()` fixed so ctest
+      discovers suites; CI in `.github/workflows/engine-core.yml` runs build+ctest on Linux+macOS.)*
+- [x] **M0-2** define all shared types as headers + trivial tests.
       *Lane:* contracts. *Done:* headers compile; construct/round-trip test green.
-      *(Scaffold provides the headers in engine/include/engine/types — add the tests.)*
+      *(All §5 types covered in `engine/tests/test_types.cpp`: defaults + copy round-trip; 11 tests pass.)*
 - [ ] **M0-0** *(human/GPU, one-time)* reconstruct the sample scene with gsplat → commit
       `data/sample/{scene.ply,cameras.json}` (git-lfs). *Done:* files load in a splat viewer.
 - [ ] **M0-3** implement `Ingest` (resolve **[SPIKE-3]** first: gsplat PLY field layout).

@@ -1,0 +1,61 @@
+# CI: the engine-core profile must build and pass tests WITHOUT CUDA on a plain
+# runner (the "green" definition in docs/AGENT_BUILD_GUIDE.md §4). Deps come from
+# the vcpkg manifest in third_party/vcpkg.json (kept minimal for laptop-testability).
+name: engine-core
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Newer commits on the same ref cancel in-flight runs.
+concurrency:
+  group: engine-core-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: build + ctest (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    env:
+      # GitHub-hosted runners ship vcpkg at VCPKG_INSTALLATION_ROOT.
+      VCPKG_ROOT: ${{ github.workspace }}/vcpkg-root
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Ninja + pkg-config
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            sudo apt-get update && sudo apt-get install -y ninja-build pkg-config
+          else
+            brew install ninja pkg-config
+          fi
+
+      - name: Set up vcpkg
+        shell: bash
+        run: |
+          git clone --depth 1 https://github.com/microsoft/vcpkg.git "$VCPKG_ROOT"
+          "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+
+      # Cache built ports keyed on the manifest so most runs skip the source build.
+      - name: Cache vcpkg binaries
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/vcpkg/archives
+          key: vcpkg-${{ matrix.os }}-${{ hashFiles('third_party/vcpkg.json') }}
+          restore-keys: vcpkg-${{ matrix.os }}-
+
+      # The preset picks up the toolchain from $VCPKG_ROOT and the manifest dir.
+      - name: Configure
+        run: cmake --preset engine-core
+
+      - name: Build
+        run: cmake --build --preset engine-core
+
+      - name: Test
+        run: ctest --preset engine-core
