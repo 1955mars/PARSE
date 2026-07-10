@@ -1,0 +1,13 @@
+[project]
+name = "parse-recon"
+version = "0.0.1"
+description = "PARSE reconstruction service: frames -> scene.ply + cameras.json (COLMAP + gsplat)"
+requires-python = ">=3.10"
+dependencies = [
+  # "gsplat",   # Apache-2.0; add once SPIKE-4 pins the version/CUDA combo
+  # "numpy",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"

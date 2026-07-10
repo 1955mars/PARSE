@@ -1,0 +1,16 @@
+.claude/worktrees/
+.claude/settings.local.json
+build/
+build-*/
+out/
+*.o
+*.obj
+.env
+.env.local
+# python
+recon/.venv/
+__pycache__/
+*.pyc
+# data artifacts (use git-lfs for real fixtures)
+data/**/*.ply
+data/**/*.png

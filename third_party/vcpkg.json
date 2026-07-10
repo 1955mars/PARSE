@@ -1,0 +1,15 @@
+{
+  "name": "parse",
+  "version-string": "0.0.1",
+  "dependencies": [
+    "eigen3",
+    "glm",
+    "nlohmann-json",
+    "curl",
+    "bullet3",
+    "glfw3",
+    "glad",
+    "gtest"
+  ],
+  "$comment": "Geometry stack (open3d vs pcl+cgal) is decided by SPIKE-1 — add the winner here. happly is header-only, vendored under third_party/."
+}

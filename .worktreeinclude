@@ -1,0 +1,3 @@
+# Copied into every new worktree (only if gitignored). .gitignore syntax.
+.env
+.env.local

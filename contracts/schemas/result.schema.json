@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RearrangeResult",
+  "description": "What the gateway returns to clients: scored candidate arrangements.",
+  "type": "object",
+  "required": ["scene_id", "arrangements"],
+  "properties": {
+    "scene_id": { "type": "string" },
+    "arrangements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["transforms", "physically_valid", "scores"],
+        "properties": {
+          "transforms": {
+            "type": "array",
+            "items": { "type": "array", "items": { "type": "number" }, "minItems": 16, "maxItems": 16 },
+            "description": "per-object 4x4 row-major world transform"
+          },
+          "physically_valid": { "type": "boolean" },
+          "scores": { "type": "object", "additionalProperties": { "type": "number" } }
+        }
+      }
+    }
+  }
+}

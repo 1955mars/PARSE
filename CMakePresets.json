@@ -1,0 +1,32 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 24, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "engine-core",
+      "displayName": "engine-core (no CUDA, laptop-testable)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/engine-core",
+      "cacheVariables": {
+        "CMAKE_CXX_STANDARD": "20",
+        "CMAKE_BUILD_TYPE": "Debug",
+        "PARSE_ENABLE_CUDA": "OFF",
+        "PARSE_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "full",
+      "inherits": "engine-core",
+      "displayName": "full (adds CUDA paths)",
+      "binaryDir": "${sourceDir}/build/full",
+      "cacheVariables": { "PARSE_ENABLE_CUDA": "ON" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "engine-core", "configurePreset": "engine-core" },
+    { "name": "full", "configurePreset": "full" }
+  ],
+  "testPresets": [
+    { "name": "engine-core", "configurePreset": "engine-core", "output": { "outputOnFailure": true } }
+  ]
+}

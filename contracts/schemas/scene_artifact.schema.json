@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SceneArtifact",
+  "description": "Output of the recon service consumed by the engine Ingest module.",
+  "type": "object",
+  "required": ["scene_ply", "cameras"],
+  "properties": {
+    "scene_ply": { "type": "string", "description": "path to trained 3DGS .ply" },
+    "world_scale_m_per_unit": { "type": "number", "default": 1.0 },
+    "cameras": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "intrinsics", "pose"],
+        "properties": {
+          "id": { "type": "string" },
+          "intrinsics": {
+            "type": "object",
+            "required": ["fx", "fy", "cx", "cy", "width", "height"],
+            "properties": {
+              "fx": { "type": "number" }, "fy": { "type": "number" },
+              "cx": { "type": "number" }, "cy": { "type": "number" },
+              "width": { "type": "integer" }, "height": { "type": "integer" }
+            }
+          },
+          "pose": {
+            "type": "object",
+            "description": "world->camera",
+            "required": ["R", "t"],
+            "properties": {
+              "R": { "type": "array", "items": { "type": "number" }, "minItems": 9, "maxItems": 9 },
+              "t": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+            }
+          }
+        }
+      }
+    }
+  }
+}
