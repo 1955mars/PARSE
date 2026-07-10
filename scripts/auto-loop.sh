@@ -7,9 +7,13 @@
 #   2. Skip human/GPU tasks (e.g. M0-0) — idle & re-poll until a human clears them.
 #   3. Create a worktree + branch, invoke `claude` headless to implement the task
 #      in its lane (implement + commit only; the loop owns push/PR).
-#   4. Build + test (engine-core). Open a PR (draft if red) titled with the task.
-#   5. Poll every $POLL_SECONDS until the PR is merged or closed.
-#   6. On merge: remove the worktree, delete the branch, pull main, loop.
+#   4. If claude hits a DECISION POINT / blocker it writes BLOCKER.md; the loop opens
+#      (or reuses) a `BLOCKER: <task> — <need>` GitHub issue, prints the link, and polls
+#      the issue for a decision comment. On a decision it resumes claude with it and
+#      closes the issue; on timeout it leaves the issue open and idles.
+#   5. Build + test (engine-core). Open a PR (draft if red) titled with the task.
+#   6. Poll every $POLL_SECONDS until the PR is merged or closed.
+#   7. On merge: remove the worktree, delete the branch, pull main, loop.
 #
 # The loop NEVER pushes to main directly — all changes land via PR review.
 #
@@ -18,6 +22,7 @@
 #   scripts/auto-loop.log     full log
 #   DRY_RUN=1                 select + print only; no worktree, no claude, no PR
 #   MAX_ITERS=N               stop after N task iterations (0 = unlimited)
+#   DECISION_TIMEOUT=N        seconds to wait for a blocker decision (default 1800 = 30m)
 set -uo pipefail
 
 # ---- config (env-overridable) ----------------------------------------------
@@ -31,8 +36,12 @@ LOCK_FILE="${LOCK_FILE:-$REPO/scripts/.auto-loop.lock}"
 export VCPKG_ROOT="${VCPKG_ROOT:-$HOME/.cache/vcpkg}"
 CLAUDE_FLAGS="${CLAUDE_FLAGS:---dangerously-skip-permissions}"
 CLAUDE_TIMEOUT="${CLAUDE_TIMEOUT:-3600}"   # seconds per task implementation
+DECISION_TIMEOUT="${DECISION_TIMEOUT:-1800}"  # seconds to wait for a blocker decision
 MAX_ITERS="${MAX_ITERS:-0}"
 DRY_RUN="${DRY_RUN:-0}"
+# Hidden marker on every comment the loop posts, so we never mistake our own chatter
+# for a human/reviewer decision (the gh account == Mansoor's account, so login can't tell them apart).
+LOOP_MARKER="<!-- auto-loop -->"
 
 # timeout binary (macOS ships gtimeout via coreutils, if at all)
 TIMEOUT_CMD=""
@@ -97,9 +106,40 @@ task $1 following the lane rules:
 When done: commit your work to the CURRENT branch with a clear message ending in the
 Co-Authored-By trailer. Do NOT push, do NOT open a PR, do NOT touch $MAIN.
 
-If you CANNOT complete it (missing dependency, missing data fixture like data/sample/scene.ply,
-unresolved external blocker), do NOT commit code — instead write a file BLOCKED.md at the repo
-root explaining precisely what is missing, and stop.
+If you hit a DECISION POINT you cannot resolve yourself (a genuine choice the team must make,
+e.g. "Open3D vs PCL+CGAL"), OR a hard blocker (missing dependency/data fixture like
+data/sample/scene.ply), do NOT commit code — instead write BLOCKER.md at the repo root in
+EXACTLY this format and stop:
+
+# <one line: the decision needed or what is blocking>
+
+## Problem
+<what is blocking, concretely>
+
+## Options
+- <option A and its tradeoff>
+- <option B and its tradeoff>
+
+## Needed from you
+<the specific decision or input required to proceed>
+EOF
+}
+
+# Prompt to resume a task after the team makes a decision on its blocker.
+resume_prompt() {  # $1=id $2=lane $3=decision text
+  cat <<EOF
+You previously paused task $1 (lane $2) on a blocker recorded in BLOCKER.md.
+The team has decided:
+
+    $3
+
+Continue implementing task $1 using this decision, following the same lane rules
+(own only your lane dir, shared §5 types, Result<T>, determinism, engine-core builds+tests
+green). Delete BLOCKER.md. Commit to the CURRENT branch when done (Co-Authored-By trailer).
+Do NOT push, do NOT open a PR, do NOT touch $MAIN.
+
+If the decision tells you to SKIP or abandon this task rather than implement it, write
+SKIP.md at the repo root with a one-line reason and stop (do not commit code).
 EOF
 }
 
@@ -127,10 +167,48 @@ poll_pr() {  # $1=branch
   done
 }
 
+# Find an existing open BLOCKER issue for the task, else create one from BLOCKER.md.
+# Echoes the issue number; prints the issue URL to stdout for visibility.
+find_or_create_blocker_issue() {  # $1=task id  $2=path to BLOCKER.md
+  local id="$1" bf="$2" title num url body deadline
+  title="$(grep -m1 '^# ' "$bf" | sed -E 's/^# +//')"
+  [ -z "$title" ] && title="decision needed"
+  # reuse an open issue for this task so we don't spawn duplicates each iteration.
+  # Filter the live list client-side — gh --search hits GitHub's search index, which
+  # lags behind creation and would miss an issue we just opened.
+  num="$(cd "$REPO" && gh issue list --state open --json number,title 2>/dev/null \
+           | jq -r --arg p "BLOCKER: $id " 'map(select(.title|startswith($p))) | .[0].number // empty')"
+  if [ -n "$num" ]; then
+    url="$(cd "$REPO" && gh issue view "$num" --json url --jq .url 2>/dev/null)"
+    printf '%s\n' "$url"; echo "$num"; return
+  fi
+  deadline="_Auto-loop is waiting for a decision — polling this issue every $((POLL_SECONDS/60)) min for up to $((DECISION_TIMEOUT/60)) min. Reply with a clear decision (e.g. \`use Open3D\` or \`skip this, move to M0-5\`)._"
+  body="$(printf '%s\n\n%s\n\n%s\n%s' "$(cat "$bf")" "$deadline" "🤖 opened by scripts/auto-loop.sh" "$LOOP_MARKER")"
+  url="$(cd "$REPO" && gh issue create --title "BLOCKER: $id — $title" --body "$body" 2>/dev/null | tail -1)"
+  num="$(printf '%s' "$url" | sed -E 's#.*/issues/([0-9]+).*#\1#')"
+  printf '%s\n' "$url"; echo "$num"
+}
+
+# Poll an issue for a decision comment (latest comment NOT posted by the loop).
+# Echoes the decision text, or empty on timeout/stop.
+poll_issue_for_decision() {  # $1=issue number
+  local num="$1" waited=0 body
+  while [ "$waited" -lt "$DECISION_TIMEOUT" ]; do
+    [ -f "$STOP_FILE" ] && { echo ""; return; }
+    # newest comment whose body does not carry our marker == a human/reviewer decision
+    body="$(cd "$REPO" && gh issue view "$num" --json comments \
+              --jq "[.comments[] | select(.body | contains(\"$LOOP_MARKER\") | not)] | last | .body // \"\"" 2>/dev/null)"
+    if [ -n "$body" ]; then printf '%s' "$body"; return; fi
+    log "    … issue #$num: no decision yet; sleeping ${POLL_SECONDS}s ($((waited/60))/$((DECISION_TIMEOUT/60))m)"
+    sleep "$POLL_SECONDS"; waited=$((waited+POLL_SECONDS))
+  done
+  echo ""   # timed out
+}
+
 run_iteration() {
   ( cd "$REPO" && git fetch origin --quiet && git checkout "$MAIN" --quiet && git pull --quiet origin "$MAIN" )
 
-  local sel id lane human br wt prompt result state pr_flag
+  local sel id lane human br wt prompt result state pr_flag issue_url issue_num decision
   sel="$(select_task)"
   IFS='|' read -r id lane human <<<"$sel"
 
@@ -168,16 +246,49 @@ run_iteration() {
     ( cd "$wt" && claude -p "$prompt" $CLAUDE_FLAGS ) >>"$LOG" 2>&1
   fi
 
-  # blocked?
-  if [ -f "$wt/BLOCKED.md" ]; then
-    log "  task $id reported BLOCKED:"; sed 's/^/    /' "$wt/BLOCKED.md" | tee -a "$LOG"
-    git -C "$REPO" worktree remove --force "$wt"; git -C "$REPO" branch -D "$br" 2>/dev/null
-    log "  idling ${POLL_SECONDS}s (fix TASKS.md / add the missing dependency to unblock)."
-    sleep "$POLL_SECONDS"; return 0
+  # decision point / blocker? -> raise a GitHub issue, wait for a decision, resume.
+  if [ -f "$wt/BLOCKER.md" ]; then
+    log "  task $id hit a blocker/decision point:"; sed 's/^/    /' "$wt/BLOCKER.md" | tee -a "$LOG"
+    { read -r issue_url; read -r issue_num; } < <(find_or_create_blocker_issue "$id" "$wt/BLOCKER.md")
+    log "  BLOCKER issue #$issue_num: $issue_url"
+    echo "BLOCKER[$id] needs a decision: $issue_url"   # stdout so Mansoor sees it
+    decision="$(poll_issue_for_decision "$issue_num")"
+    if [ -z "$decision" ]; then
+      [ -f "$STOP_FILE" ] && { log "  stop requested while awaiting decision on #$issue_num."; return 1; }
+      ( cd "$REPO" && gh issue comment "$issue_num" --body "No decision within $((DECISION_TIMEOUT/60))m; auto-loop will keep polling this issue on later iterations.
+$LOOP_MARKER" >/dev/null 2>&1 )
+      log "  no decision on #$issue_num within deadline; leaving issue open, idling."
+      git -C "$REPO" worktree remove --force "$wt"; git -C "$REPO" branch -D "$br" 2>/dev/null
+      sleep "$POLL_SECONDS"; return 0
+    fi
+    log "  decision on #$issue_num: $decision"
+    prompt="$(resume_prompt "$id" "$lane" "$decision")"
+    if [ -n "$TIMEOUT_CMD" ]; then
+      ( cd "$wt" && $TIMEOUT_CMD "$CLAUDE_TIMEOUT" claude -p "$prompt" $CLAUDE_FLAGS ) >>"$LOG" 2>&1
+    else
+      ( cd "$wt" && claude -p "$prompt" $CLAUDE_FLAGS ) >>"$LOG" 2>&1
+    fi
+    if [ -f "$wt/SKIP.md" ]; then
+      log "  task $id skipped per decision:"; sed 's/^/    /' "$wt/SKIP.md" | tee -a "$LOG"
+      ( cd "$REPO" && gh issue close "$issue_num" --comment "Resolved: skipped per decision — please update TASKS.md accordingly.
+$LOOP_MARKER" >/dev/null 2>&1 )
+      git -C "$REPO" worktree remove --force "$wt"; git -C "$REPO" branch -D "$br" 2>/dev/null
+      sleep "$POLL_SECONDS"; return 0
+    fi
+    if [ -z "$(git -C "$wt" log "origin/$MAIN..HEAD" --oneline 2>/dev/null)" ]; then
+      ( cd "$REPO" && gh issue comment "$issue_num" --body "Decision received but task still isn't complete; auto-loop will retry.
+$LOOP_MARKER" >/dev/null 2>&1 )
+      log "  decision applied but no commit yet for $id; leaving issue open, idling."
+      git -C "$REPO" worktree remove --force "$wt"; git -C "$REPO" branch -D "$br" 2>/dev/null
+      sleep "$POLL_SECONDS"; return 0
+    fi
+    ( cd "$REPO" && gh issue close "$issue_num" --comment "Resolved: decision applied, implementation committed; PR incoming.
+$LOOP_MARKER" >/dev/null 2>&1 )
+    log "  decision applied, closed #$issue_num; proceeding to build/test/PR."
   fi
-  # any new commit?
+  # any new commit? (normal path, or a blocker that resumed into a commit)
   if [ -z "$(git -C "$wt" log "origin/$MAIN..HEAD" --oneline 2>/dev/null)" ]; then
-    log "  claude produced no commit for $id and no BLOCKED.md — treating as failed; idling."
+    log "  claude produced no commit for $id and no BLOCKER.md — treating as failed; idling."
     git -C "$REPO" worktree remove --force "$wt"; git -C "$REPO" branch -D "$br" 2>/dev/null
     sleep "$POLL_SECONDS"; return 0
   fi
