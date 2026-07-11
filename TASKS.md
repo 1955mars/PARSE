@@ -70,8 +70,13 @@ contracts → ingest → segmentation → mesh → physics → render → orches
 - [~] **M1-1** recon service (**[SPIKE-4]** ✓ msplat/Metal): frames → `scene.ply` + `cameras.json`. *Lane:* recon.
       *(`from_colmap` core done + tested on the `garden` scene → ingests into the engine; the
       frames→COLMAP front-end needs a `colmap` install to validate.)*
-- [ ] **M1-3** `Rearrange` v1: prompt → arrangements (heuristics + physics validation + scoring). *Lane:* rearrange.
-      *(loop's turn — engine C++; uses hand-set materials until M1-2 lands.)*
+- [x] **M1-3** `Rearrange` v1: prompt → arrangements (heuristics + physics validation + scoring). *Lane:* rearrange.
+      *Done:* keyword prompt parse (target by label/material + coarse direction: other-side/left/right/
+      front/back/center) → on-support goal + a deterministic candidate ring; heuristics reject overhang
+      (footprint kept inside support edges) and overlap/egress (XZ clearance to other objects); each
+      survivor is dropped to rest via `PhysicsModule` and validated (settled, no sink-through, stays on
+      support). Scored (goal_match/clearance/displacement/stability/total) and ranked valid-first.
+      Deterministic (fixed candidate pattern, no RNG). 7 tests in `test_rearrange.cpp`; 49 pass.
 - [~] **M1-2** `Material` LLM adapter replaces hand-set props. *Lane:* material.
       *(deferred after Rearrange; then it's the loop's.)*
 - [~] **M1-4** splat re-render: transform moved object's Gaussians + msplat `render_from_pose`. *Lane:* recon.
