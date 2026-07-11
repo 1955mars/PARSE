@@ -14,16 +14,30 @@ table") → a physically-valid rearrangement → a **photorealistic splat render
 from the original camera, that reads as the source image with the object moved.
 
 ## Gates / prerequisites
-- **A CUDA GPU box.** Reconstruction *and* splat rendering are GPU-only (gsplat). The C++ engine
-  stays CPU/laptop-testable — the language boundary from M0 holds.
-- **M0 merged and green.**
+- **No CUDA box required — M1 runs on Apple Silicon.** Reconstruction *and* splat rendering can use
+  **[msplat](https://github.com/rayanht/msplat) (Apache-2.0, pure Metal)** instead of CUDA gsplat.
+  **Validated on this M4 Pro (SPIKE-4, below).** A cloud NVIDIA GPU is *optional* — only worth it for
+  large scenes / faster batch training.
+- **Real capture frames** (a phone video / photo set) to reconstruct — a data need, not hardware.
+- **M0 merged and green.** ✅
+
+### SPIKE-4 result — msplat on Apple Silicon (validated 2026-07-10)
+Ran the full path on this M4 Pro: `pip install msplat` (654 KB prebuilt arm64 wheel, only numpy) →
+trained the bundled Mip-NeRF 360 `garden` COLMAP scene **1200 iters in 4.7 s on Metal** (138,766 splats)
+→ `export_ply` produced the **exact standard 3DGS layout** (62 props) → **our C++ engine ingested all
+138,766 gaussians** unchanged → `render_from_pose` returned a photorealistic image. So msplat covers
+**both M1-1 (train) and M1-4 (render)** locally, and its output is drop-in for our ingest.
+
+**License filter (permissive shipping path):** ✅ **msplat** and ✅ **[Brush](https://github.com/ArthurBrussee/brush)**
+are **Apache-2.0**. ✗ OpenSplat and gsplat-mps are **AGPLv3** — do not use in the product.
 
 ## Architecture delta from M0
-The **recon service (Python/CUDA, gsplat)** comes online and does double duty: it **reconstructs**
-(frames → splats) *and* **renders splats** (Gaussians → image) — same library, so we don't build a
-splat renderer from scratch. The **C++ engine** still owns ingest→segment→mesh→physics→**rearrange**
-(CPU). The splat re-render is a Python/GPU step that consumes the engine's rearrangement output
-(per-object transforms) + the segmented cloud.
+The **recon service (Python, msplat — Metal on Apple Silicon; Apache-2.0)** comes online and does
+double duty: it **reconstructs** (frames → splats via `train`/`export_ply`) *and* **renders splats**
+(`render_from_pose`) — one library, so we don't build a splat renderer from scratch. (Brush is an
+Apache-2.0 alternative; CUDA gsplat remains an option on an NVIDIA box for scale.) The **C++ engine**
+still owns ingest→segment→mesh→physics→**rearrange** (CPU). The splat re-render is a Python step that
+consumes the engine's rearrangement output (per-object transforms) + the segmented cloud.
 
 > **Key render decision:** the rearrangement view is rendered **entirely as splats** — we move the
 > moved object's *Gaussians* and rasterize the whole scene together. The mesh is only ever a
@@ -34,9 +48,10 @@ splat renderer from scratch. The **C++ engine** still owns ingest→segment→me
 
 ## Tasks (sequenced; each has an acceptance check)
 
-**M1-1 · Recon service** *(resolves SPIKE-4)* — `recon/` lane.
-COLMAP + gsplat wrapper: a folder of frames → `scene.ply` + `cameras.json` (the M0 artifact schema).
-✅ real video → artifact the engine ingests; documents CLI flags, VRAM, wall-clock.
+**M1-1 · Recon service** *(SPIKE-4 — msplat path validated, see above)* — `recon/` lane.
+**COLMAP (Mac CPU) → msplat (Metal training) → `export_ply`**, wrapped to emit `scene.ply` +
+`cameras.json` (the M0 artifact schema). ✅ real video → artifact the engine ingests. Runs on Apple
+Silicon; an NVIDIA/gsplat path stays available for scale.
 
 **M1-2 · Material adapter (LLM)** — `material` lane. *(dep: mesh)*
 `Mesh + rendered crop → MaterialProps` (density/friction/restitution/is_static) via a vision LLM,
@@ -49,13 +64,13 @@ heuristics (no overlap, support, clear egress), and **validate each with the Phy
 (drop-to-rest, stable, no fall-through). Score and rank. ✅ prompt "move the mug to the other side"
 → ≥1 physically-valid `Arrangement` placing the mug at a new, stable pose.
 
-**M1-4 · Splat re-render** *(NEW — the photoreal render)* — `recon` lane (GPU). *(dep: M1-1, M1-3)*
+**M1-4 · Splat re-render** *(NEW — the photoreal render; uses msplat `render_from_pose`, Metal)* — `recon` lane. *(dep: M1-1, M1-3)*
 Given an `Arrangement` (per-object rigid transform T=(R,t)) + the segmented `GaussianCloud`:
 1. For each **moved** object's Gaussians: `μ' = R·μ + t`; compose `R` into the rotation quaternion
    (rotates the covariance); **rotate the SH coefficients by `R`** (Wigner-D) so view-dependent color
    follows the object — the easy-to-miss step (translation-only ⇒ SH unchanged); scale/opacity unchanged.
 2. Concatenate moved-object + untouched-background Gaussians.
-3. Rasterize with gsplat from the original capture camera.
+3. Rasterize with **msplat `render_from_pose`** (Metal) from the original capture camera.
 ✅ prompt → an image with the object visibly, correctly moved, from the source view. **v1 accepts
 disocclusion holes** (see M1-5).
 
