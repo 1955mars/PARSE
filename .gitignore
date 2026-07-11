@@ -20,3 +20,7 @@ data/**/*.png
 scripts/auto-loop.log
 scripts/.auto-loop.lock
 scripts/.auto-loop.stop
+# auto-loop per-task scratch (agent writes these in the worktree; never commit them)
+PR.md
+BLOCKER.md
+SKIP.md
