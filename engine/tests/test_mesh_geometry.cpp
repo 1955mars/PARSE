@@ -1,7 +1,5 @@
-// SPIKE-1 proof: the self-contained marching-tetrahedra geometry core (the resolved geometry
-// "stack") meshes an analytic implicit blob into a watertight, manifold, deterministic surface.
-// This exercises the exact properties M0-6's MeshExtraction acceptance test needs (Euler
-// characteristic, manifold edges, >100 tris) without yet wiring to GaussianCloud/ObjectCluster.
+// Marching-tetrahedra core: meshes an analytic sphere SDF and checks the M0-6 properties
+// (watertight/manifold via Euler characteristic, >100 tris, on-surface, deterministic).
 #include <gtest/gtest.h>
 
 #include <cmath>
