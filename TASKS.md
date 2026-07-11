@@ -70,9 +70,13 @@ contracts → ingest → segmentation → mesh → physics → render → orches
 - [~] **M1-1** recon service (**[SPIKE-4]** ✓ msplat/Metal): frames → `scene.ply` + `cameras.json`. *Lane:* recon.
       *(`from_colmap` core done + tested on the `garden` scene → ingests into the engine; the
       frames→COLMAP front-end needs a `colmap` install to validate.)*
-- [ ] **M1-2** `Material` LLM adapter replaces hand-set props. *Lane:* material.
 - [ ] **M1-3** `Rearrange` v1: prompt → arrangements (heuristics + physics validation + scoring). *Lane:* rearrange.
-- [ ] **M1-4** splat re-render: transform moved object's Gaussians + msplat `render_from_pose`. *Lane:* recon.
-- [ ] **M1-5** disocclusion inpainting (**[SPIKE-7]**). *Lane:* recon.
-- [ ] **M1-6** gateway + minimal iOS capture/upload + web Three.js viewer. *Lanes:* gateway/ios/web.
+      *(loop's turn — engine C++; uses hand-set materials until M1-2 lands.)*
+- [~] **M1-2** `Material` LLM adapter replaces hand-set props. *Lane:* material.
+      *(deferred after Rearrange; then it's the loop's.)*
+- [~] **M1-4** splat re-render: transform moved object's Gaussians + msplat `render_from_pose`. *Lane:* recon.
+      *(operator — msplat/Metal, outside the loop's engine-core gate.)*
+- [~] **M1-5** disocclusion inpainting (**[SPIKE-7]**). *Lane:* recon. *(operator — msplat/Metal.)*
+- [~] **M1-6** gateway + minimal iOS capture/upload + web Three.js viewer. *Lanes:* gateway/ios/web.
+      *(operator — outside engine-core.)*
 - [ ] replace the synthetic M0-0 fixture with a real capture (exercises SPIKE-3). *(human/GPU)*
