@@ -34,3 +34,9 @@ gtest_discover_tests(mesh_extraction_tests)
 add_executable(physics_tests test_physics.cpp)
 target_link_libraries(physics_tests PRIVATE parse_engine GTest::gtest GTest::gtest_main)
 gtest_discover_tests(physics_tests)
+
+# M0-8 render — CPU mesh rasterizer (SPIKE-2): valid non-empty PNG with foreground + determinism.
+add_executable(render_tests test_render.cpp)
+target_link_libraries(render_tests PRIVATE parse_engine GTest::gtest GTest::gtest_main)
+target_compile_definitions(render_tests PRIVATE PARSE_TMP_DIR="${CMAKE_CURRENT_BINARY_DIR}")
+gtest_discover_tests(render_tests)

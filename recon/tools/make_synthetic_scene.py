@@ -146,7 +146,7 @@ def _look_at_c2w(eye, target, up=(0.0, 1.0, 0.0)):
     z = target - eye
     z /= np.linalg.norm(z)                 # camera +z looks toward the scene (COLMAP)
     x = np.cross(up, z); x /= np.linalg.norm(x)
-    y = np.cross(z, x)                     # camera +y points down (COLMAP convention)
+    y = np.cross(x, z)                     # camera +y points DOWN (COLMAP; cross(z,x) would be up)
     return np.stack([x, y, z], axis=1)     # columns are world-space camera axes (cam->world)
 
 
