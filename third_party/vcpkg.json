@@ -3,7 +3,8 @@
   "version-string": "0.0.1",
   "dependencies": [
     "eigen3",
-    "gtest"
+    "gtest",
+    "bullet3"
   ],
   "$comment": "engine-core deps only — keep this minimal so the core stays laptop-testable. Lanes append their libs as they land (per engine/CMakeLists.txt TODO): SPIKE-1 (M0-4) resolved the geometry stack to a self-contained marching-tetrahedra core — NO open3d/pcl/cgal dep in engine-core (see docs/spikes/SPIKE-1-geometry-stack.md); physics adds bullet3, render adds glfw3+glad, material (M1) adds curl+nlohmann-json+glm. happly is header-only, vendored under third_party/."
 }
