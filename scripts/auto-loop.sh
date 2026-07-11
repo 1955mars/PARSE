@@ -100,6 +100,8 @@ task $1 following the lane rules:
   root config unless the task explicitly IS that.
 - Exchange only the shared §5 types. Return Result<T>; never throw across module boundaries.
 - Seed any randomness (determinism for golden tests). SI units.
+- Keep comments minimal — only where the code is genuinely non-obvious. No narration, no
+  restating what the code does, no milestone/section banners. Terse code is preferred.
 - If the task depends on an unresolved [SPIKE], resolve the spike first.
 - Build + test green: cmake --preset engine-core && cmake --build --preset engine-core && ctest --preset engine-core
   (VCPKG_ROOT is set in the environment.)
@@ -107,13 +109,10 @@ task $1 following the lane rules:
 When done: commit your work to the CURRENT branch with a clear message ending in the
 Co-Authored-By trailer. Do NOT push, do NOT open a PR, do NOT touch $MAIN.
 
-Also write PR.md at the repo root (do NOT commit it) for the reviewer. Format:
+Also write PR.md at the repo root (do NOT commit it) for the reviewer:
 line 1 = a concise, descriptive PR title that conveys the FEATURE (not just "$id: $lane");
-then a blank line; then a body with exactly these sections:
-  ## Milestone       — the milestone/task and one line of context
-  ## Why             — why this change is needed
-  ## What has changed — key files and decisions, as bullets
-  ## Testing         — how you verified it (commands run + what the test asserts)
+then a blank line; then a SHORT body — 2-4 sentences or a few bullets on what changed and how
+you tested it. Keep it terse: no "## Milestone"/section banners, no filler, no restating the diff.
 
 If you hit a DECISION POINT you cannot resolve yourself (a genuine choice the team must make,
 e.g. "Open3D vs PCL+CGAL"), OR a hard blocker (missing dependency/data fixture like
