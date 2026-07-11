@@ -172,22 +172,25 @@ ci_state() {  # $1=branch
 }
 
 # Approval signal for a PR: approved / changes / none.
-# Counts a formal GitHub "Approve" OR a human comment saying approved/lgtm/etc.
-# A recent comment wins over a stale review; loop-posted comments are ignored via the marker.
+# Approval can arrive three ways, all handled here:
+#   1. a formal GitHub "Approve" review (state APPROVED),
+#   2. approval text in the latest review BODY — e.g. a "Comment" review saying "approved!",
+#   3. approval text in the latest issue comment.
+# Negation (changes requested / "don't merge") holds. Loop-posted text ignored via the marker.
 approval_signal() {  # $1=branch
-  local br="$1" comment lc review
-  comment="$(cd "$REPO" && gh pr view "$br" --json comments \
+  local br="$1" rbody cbody blob review
+  local neg='(not approv|do ?n.?t merge|do not merge|reject|request.*change|changes requested)'
+  local pos='(^|[^a-z])(approved?|lgtm|ship ?it|merge ?it)([^a-z]|$)'
+  rbody="$(cd "$REPO" && gh pr view "$br" --json reviews \
+    --jq "[.reviews[]|select(.body|contains(\"$LOOP_MARKER\")|not)]|last|.body // \"\"" 2>/dev/null)"
+  cbody="$(cd "$REPO" && gh pr view "$br" --json comments \
     --jq "[.comments[]|select(.body|contains(\"$LOOP_MARKER\")|not)]|last|.body // \"\"" 2>/dev/null)"
-  lc="$(printf '%s' "$comment" | tr '[:upper:]' '[:lower:]')"
-  if [ -n "$lc" ]; then
-    printf '%s' "$lc" | grep -qE '(not approv|do ?n.?t merge|do not merge|reject|request.*change|changes requested)' \
-      && { echo changes; return; }
-    printf '%s' "$lc" | grep -qE '(^|[^a-z])(approved?|lgtm|ship ?it|merge ?it)([^a-z]|$)' \
-      && { echo approved; return; }
-  fi
+  blob="$(printf '%s\n%s' "$rbody" "$cbody" | tr '[:upper:]' '[:lower:]')"
+  printf '%s' "$blob" | grep -qE "$neg" && { echo changes; return; }
+  printf '%s' "$blob" | grep -qE "$pos" && { echo approved; return; }
   review="$(cd "$REPO" && gh pr view "$br" --json reviews \
     --jq '[.reviews[]|select(.state=="APPROVED" or .state=="CHANGES_REQUESTED")]|last|.state // ""' 2>/dev/null)"
-  [ "$review" = "APPROVED" ]         && { echo approved; return; }
+  [ "$review" = "APPROVED" ]          && { echo approved; return; }
   [ "$review" = "CHANGES_REQUESTED" ] && { echo changes;  return; }
   echo none
 }
