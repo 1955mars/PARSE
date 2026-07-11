@@ -48,3 +48,8 @@ target_compile_definitions(orchestrator_tests PRIVATE
     PARSE_SAMPLE_DIR="${CMAKE_SOURCE_DIR}/data/sample"
     PARSE_TMP_DIR="${CMAKE_CURRENT_BINARY_DIR}")
 gtest_discover_tests(orchestrator_tests)
+
+# M1-3 rearrange — prompt → heuristic placements → physics validation → scoring.
+add_executable(rearrange_tests test_rearrange.cpp)
+target_link_libraries(rearrange_tests PRIVATE parse_engine GTest::gtest GTest::gtest_main)
+gtest_discover_tests(rearrange_tests)
