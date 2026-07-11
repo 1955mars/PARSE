@@ -1,11 +1,11 @@
 [project]
 name = "parse-recon"
 version = "0.0.1"
-description = "PARSE reconstruction service: frames -> scene.ply + cameras.json (COLMAP + gsplat)"
-requires-python = ">=3.10"
+description = "PARSE reconstruction service: frames -> scene.ply + cameras.json (COLMAP + msplat)"
+requires-python = ">=3.12"   # msplat requires 3.12+
 dependencies = [
-  # "gsplat",   # Apache-2.0; add once SPIKE-4 pins the version/CUDA combo
-  # "numpy",
+  "msplat",   # Apache-2.0; Metal on Apple Silicon, trains + renders 3DGS (SPIKE-4 validated)
+  "numpy",
 ]
 
 [build-system]

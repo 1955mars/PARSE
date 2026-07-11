@@ -66,10 +66,13 @@ contracts → ingest → segmentation → mesh → physics → render → orches
       800×800 PNG of the mug resting on the table. 3 integration tests in `test_orchestrator.cpp`
       (valid non-empty PNG, determinism, missing-scene error); 42 tests pass.
 
-## Milestone 1 (after M0 green)
-- [ ] recon service (**[SPIKE-4]**): frames → `scene.ply` + `cameras.json`. *Lane:* recon.
-- [ ] replace the synthetic M0-0 fixture with a real gsplat/COLMAP capture (exercises SPIKE-3
-      real PLY field encoding). *(human/GPU)*
-- [ ] `Material` LLM adapter replaces hand-set props. *Lane:* material.
-- [ ] `Rearrange` v1: heuristic constraints + physics validation + scoring; prompt → arrangements. *Lane:* rearrange.
-- [ ] gateway + minimal iOS capture/upload + web Three.js viewer. *Lanes:* gateway/ios/web.
+## Milestone 1 — real capture → rearrange → splat re-render  (details: `docs/M1_PLAN.md`)
+- [~] **M1-1** recon service (**[SPIKE-4]** ✓ msplat/Metal): frames → `scene.ply` + `cameras.json`. *Lane:* recon.
+      *(`from_colmap` core done + tested on the `garden` scene → ingests into the engine; the
+      frames→COLMAP front-end needs a `colmap` install to validate.)*
+- [ ] **M1-2** `Material` LLM adapter replaces hand-set props. *Lane:* material.
+- [ ] **M1-3** `Rearrange` v1: prompt → arrangements (heuristics + physics validation + scoring). *Lane:* rearrange.
+- [ ] **M1-4** splat re-render: transform moved object's Gaussians + msplat `render_from_pose`. *Lane:* recon.
+- [ ] **M1-5** disocclusion inpainting (**[SPIKE-7]**). *Lane:* recon.
+- [ ] **M1-6** gateway + minimal iOS capture/upload + web Three.js viewer. *Lanes:* gateway/ios/web.
+- [ ] replace the synthetic M0-0 fixture with a real capture (exercises SPIKE-3). *(human/GPU)*
