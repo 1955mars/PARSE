@@ -57,8 +57,14 @@ contracts → ingest → segmentation → mesh → physics → render → orches
       immediate settle, determinism, degenerate-mesh rejected); 34 pass. Adds `bullet3` (Zlib).
 - [x] **M0-8** resolve **[SPIKE-2]** (headless GL), implement `Render` (mesh path) + `main.cpp`.
       *Lane:* render. *Done:* non-empty PNG from CLI. *(Self-contained CPU rasterizer; PR #16.)*
-- [ ] **M0-9** wire `Orchestrator` for the M0 slice; end-to-end CLI run.
-      *Lane:* orchestrator. *Done:* all AGENT_BUILD_GUIDE §7 criteria pass in one command.
+- [x] **M0-9** wire `Orchestrator` for the M0 slice; end-to-end CLI run.
+      *Lane:* orchestrator. *Done:* `Orchestrator::runM0` threads ingest → segment → mesh(target)
+      → physics → render. Target cluster = semantic-label match else largest non-background;
+      static support is a box from the background cluster's bounds (the sparse table splats don't
+      mesh watertight, so their bbox is a robust collider) and the target's extracted mesh is
+      lifted 5 mm and dropped to rest on it. `parse --scene … --object mug --out out.png` writes an
+      800×800 PNG of the mug resting on the table. 3 integration tests in `test_orchestrator.cpp`
+      (valid non-empty PNG, determinism, missing-scene error); 42 tests pass.
 
 ## Milestone 1 (after M0 green)
 - [ ] recon service (**[SPIKE-4]**): frames → `scene.ply` + `cameras.json`. *Lane:* recon.

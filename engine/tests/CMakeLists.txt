@@ -40,3 +40,11 @@ add_executable(render_tests test_render.cpp)
 target_link_libraries(render_tests PRIVATE parse_engine GTest::gtest GTest::gtest_main)
 target_compile_definitions(render_tests PRIVATE PARSE_TMP_DIR="${CMAKE_CURRENT_BINARY_DIR}")
 gtest_discover_tests(render_tests)
+
+# M0-9 orchestrator — end-to-end M0 slice through the pipeline on the data/sample fixture.
+add_executable(orchestrator_tests test_orchestrator.cpp)
+target_link_libraries(orchestrator_tests PRIVATE parse_engine GTest::gtest GTest::gtest_main)
+target_compile_definitions(orchestrator_tests PRIVATE
+    PARSE_SAMPLE_DIR="${CMAKE_SOURCE_DIR}/data/sample"
+    PARSE_TMP_DIR="${CMAKE_CURRENT_BINARY_DIR}")
+gtest_discover_tests(orchestrator_tests)
