@@ -9,8 +9,10 @@ target_link_libraries(parse_engine PUBLIC Eigen3::Eigen)
 target_compile_features(parse_engine PUBLIC cxx_std_20)
 
 # TODO: as lanes land, link their libs behind this target:
-#   bullet (physics), open3d/pcl+cgal (mesh/segmentation), glfw+glad+opengl (render),
-#   curl+nlohmann_json (material, M1). Keep CUDA behind if(PARSE_ENABLE_CUDA).
+#   bullet (physics), glfw+glad+opengl (render), curl+nlohmann_json (material, M1).
+#   Keep CUDA behind if(PARSE_ENABLE_CUDA).
+# Mesh/segmentation geometry: SPIKE-1 (M0-4) resolved to a self-contained marching-tetrahedra
+#   core (Eigen-only, no open3d/pcl/cgal) — see docs/spikes/SPIKE-1-geometry-stack.md.
 
 add_executable(parse src/main.cpp)
 target_link_libraries(parse PRIVATE parse_engine)

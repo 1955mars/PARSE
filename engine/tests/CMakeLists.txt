@@ -10,3 +10,8 @@ target_link_libraries(ingest_tests PRIVATE parse_engine GTest::gtest GTest::gtes
 target_compile_definitions(ingest_tests PRIVATE
     PARSE_SAMPLE_DIR="${CMAKE_SOURCE_DIR}/data/sample")
 gtest_discover_tests(ingest_tests)
+
+# M0-4 mesh geometry core (SPIKE-1 resolution): marching-tetrahedra isosurfacing.
+add_executable(mesh_geometry_tests test_mesh_geometry.cpp)
+target_link_libraries(mesh_geometry_tests PRIVATE parse_engine GTest::gtest GTest::gtest_main)
+gtest_discover_tests(mesh_geometry_tests)
