@@ -14,6 +14,8 @@ __pycache__/
 # data artifacts (use git-lfs for real fixtures)
 data/**/*.ply
 data/**/*.png
+# ...but the small committed synthetic M0 fixture is an exception (regenerable, ~1 MB)
+!data/sample/scene.ply
 # auto-loop runtime artifacts
 scripts/auto-loop.log
 scripts/.auto-loop.lock
