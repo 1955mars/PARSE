@@ -15,3 +15,10 @@ gtest_discover_tests(ingest_tests)
 add_executable(mesh_geometry_tests test_mesh_geometry.cpp)
 target_link_libraries(mesh_geometry_tests PRIVATE parse_engine GTest::gtest GTest::gtest_main)
 gtest_discover_tests(mesh_geometry_tests)
+
+# M0-5 segmentation golden test — connected components on the data/sample fixture.
+add_executable(segmentation_tests test_segmentation.cpp)
+target_link_libraries(segmentation_tests PRIVATE parse_engine GTest::gtest GTest::gtest_main)
+target_compile_definitions(segmentation_tests PRIVATE
+    PARSE_SAMPLE_DIR="${CMAKE_SOURCE_DIR}/data/sample")
+gtest_discover_tests(segmentation_tests)
