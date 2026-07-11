@@ -106,8 +106,10 @@ task $1 following the lane rules:
 - Build + test green: cmake --preset engine-core && cmake --build --preset engine-core && ctest --preset engine-core
   (VCPKG_ROOT is set in the environment.)
 
-When done: commit your work to the CURRENT branch with a clear message ending in the
-Co-Authored-By trailer. Do NOT push, do NOT open a PR, do NOT touch $MAIN.
+When done: check off THIS task's checkbox in TASKS.md (change its \`- [ ]\` to \`- [x]\` for $1) as
+part of your commit — the loop advances by TASKS.md, so an unchecked task gets redone. Then commit
+your work to the CURRENT branch with a clear message ending in the Co-Authored-By trailer.
+Do NOT push, do NOT open a PR, do NOT touch $MAIN.
 
 Also write PR.md at the repo root (do NOT commit it) for the reviewer:
 line 1 = a concise, descriptive PR title that conveys the FEATURE (not just "$id: $lane");

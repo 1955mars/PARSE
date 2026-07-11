@@ -55,8 +55,8 @@ contracts → ingest → segmentation → mesh → physics → render → orches
       steps for determinism; settles when every dynamic body stays below the rest thresholds for
       a 24-step window. 4 tests in `test_physics.cpp` (no fall-through/rests on table, static-only
       immediate settle, determinism, degenerate-mesh rejected); 34 pass. Adds `bullet3` (Zlib).
-- [ ] **M0-8** resolve **[SPIKE-2]** (headless GL), implement `Render` (mesh path) + `main.cpp`.
-      *Lane:* render. *Done:* non-empty PNG from CLI.
+- [x] **M0-8** resolve **[SPIKE-2]** (headless GL), implement `Render` (mesh path) + `main.cpp`.
+      *Lane:* render. *Done:* non-empty PNG from CLI. *(Self-contained CPU rasterizer; PR #16.)*
 - [ ] **M0-9** wire `Orchestrator` for the M0 slice; end-to-end CLI run.
       *Lane:* orchestrator. *Done:* all AGENT_BUILD_GUIDE §7 criteria pass in one command.
 
