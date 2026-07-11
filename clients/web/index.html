@@ -26,6 +26,12 @@
   #hud p { margin:0; font-size:12.5px; color:var(--dim); line-height:1.5; }
   #stat { font-family:var(--mono); font-size:11px; color:var(--dim); margin-top:10px; }
   #stat b { color:var(--text); font-variant-numeric:tabular-nums; }
+  #toggle { margin-top:13px; width:100%; font-family:var(--mono); font-size:12px; letter-spacing:.05em;
+    color:var(--green); background:color-mix(in srgb,var(--green) 12%,transparent); cursor:pointer;
+    border:1px solid color-mix(in srgb,var(--green) 45%,transparent); border-radius:8px; padding:9px 12px; }
+  #toggle:hover { background:color-mix(in srgb,var(--green) 20%,transparent); }
+  #toggle.after { color:var(--clay); border-color:color-mix(in srgb,var(--clay) 45%,transparent);
+    background:color-mix(in srgb,var(--clay) 12%,transparent); }
   #result { bottom:16px; left:16px; right:16px; margin:0 auto; max-width:760px; padding:12px; display:none; }
   #result.on { display:block; }
   #result .head { display:flex; align-items:center; gap:10px; font-family:var(--mono); font-size:11px; letter-spacing:.06em; color:var(--dim); margin-bottom:10px; }
@@ -51,6 +57,7 @@
   <h1 id="title">Loading…</h1>
   <p>Drag to orbit · scroll to zoom · drop a <code>scene.ply</code> to load your own.</p>
   <div id="stat"></div>
+  <button id="toggle" style="display:none">Show AFTER ▸</button>
 </div>
 
 <div id="result" class="panel">
@@ -178,9 +185,9 @@ function rotMat(qw,qx,qy,qz){ const n=Math.hypot(qw,qx,qy,qz)||1; qw/=n;qx/=n;qy
   return [1-2*(qy*qy+qz*qz),2*(qx*qy-qw*qz),2*(qx*qz+qw*qy),
           2*(qx*qy+qw*qz),1-2*(qx*qx+qz*qz),2*(qy*qz-qw*qx),
           2*(qx*qz-qw*qy),2*(qy*qz+qw*qx),1-2*(qx*qx+qy*qy)]; }
-function buildSplats(n,pos,scale,quat,col,k){
+function buildSplats(n,pos,scale,quat,col,k,keepView){
   count=n; f_positions=pos;
-  const K = k||1;  // variance boost to fill gaps in a downsampled cloud (1 = native/full density)
+  const K = k||1; lastK=K;  // variance boost to fill gaps in a downsampled cloud (1 = native/full)
   const W=2048, H=Math.ceil(n/1024);
   const data=new Uint32Array(W*H*4), dataC=new Uint8Array(data.buffer);
   for(let i=0;i<n;i++){
@@ -202,18 +209,21 @@ function buildSplats(n,pos,scale,quat,col,k){
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
   depthIndex=new Uint32Array(n);
-  // auto-frame
-  let lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];
-  for(let i=0;i<n;i++)for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],pos[3*i+k]);hi[k]=Math.max(hi[k],pos[3*i+k]);}
-  target=[(lo[0]+hi[0])/2,-(lo[1]+hi[1])/2,(lo[2]+hi[2])/2];        // note FLIPY on y for framing
-  dist=Math.hypot(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2])*0.32; phi=0.72; theta=1.62; dirty=true;
+  if(!keepView){                                                   // auto-frame (skip on before/after toggle)
+    let lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];
+    for(let i=0;i<n;i++)for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],pos[3*i+k]);hi[k]=Math.max(hi[k],pos[3*i+k]);}
+    target=[(lo[0]+hi[0])/2,-(lo[1]+hi[1])/2,(lo[2]+hi[2])/2];      // note FLIPY on y for framing
+    dist=Math.hypot(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2])*0.32; phi=0.72; theta=1.62;
+  }
+  dirty=true;
   document.getElementById("stat").innerHTML=`<b>${n.toLocaleString()}</b> splats`;
   resize();
 }
 const fbits=(()=>{const f=new Float32Array(1),u=new Uint32Array(f.buffer);return v=>{f[0]=v;return u[0];};})();
 
 // ---- camera + sort + draw ----------------------------------------------------
-let target=[0,0,0], theta=2.2, phi=0.3, dist=4, dirty=true;
+let target=[0,0,0], theta=2.2, phi=0.3, dist=4, dirty=true, lastK=1;
+let cloud=null, objMask=null, moveVec=[0,0,0], showAfter=false;   // before/after rearrangement toggle
 function eye(){ return [ target[0]+dist*Math.cos(phi)*Math.cos(theta),
                          target[1]+dist*Math.sin(phi),
                          target[2]+dist*Math.cos(phi)*Math.sin(theta) ]; }
@@ -303,10 +313,24 @@ cvs.addEventListener("pointermove",e=>{ if(!dragging)return; theta-=(e.clientX-l
 cvs.addEventListener("pointerup",()=>{dragging=false;cvs.classList.remove("drag");});
 cvs.addEventListener("wheel",e=>{e.preventDefault(); dist*=Math.exp(e.deltaY*0.001); dirty=true;},{passive:false});
 
+// BEFORE/AFTER: translate the segmented object's Gaussians in world space and re-render (keep the view)
+document.getElementById("toggle").addEventListener("click",()=>{
+  if(!cloud||!objMask) return;
+  showAfter=!showAfter;
+  const p=new Float32Array(cloud.pos), s=showAfter?1:0;
+  for(let i=0;i<objMask.length;i++) if(objMask[i]){ p[3*i]+=s*moveVec[0]; p[3*i+1]+=s*moveVec[1]; p[3*i+2]+=s*moveVec[2]; }
+  buildSplats(cloud.n,p,cloud.scale,cloud.quat,cloud.col,lastK,true);
+  const b=document.getElementById("toggle");
+  b.textContent=showAfter?"Show BEFORE ◂":"Show AFTER ▸"; b.classList.toggle("after",showAfter);
+});
+
 function boot(){
   resize();
   if(EMBEDDED){ const raw=Uint8Array.from(atob(EMBEDDED.points),c=>c.charCodeAt(0));
-    const c=decodeSplat(raw.buffer); buildSplats(c.n,c.pos,c.scale,c.quat,c.col, EMBEDDED.k||2.6);
+    const c=decodeSplat(raw.buffer); cloud=c; moveVec=EMBEDDED.move||[0,0,0];
+    if(EMBEDDED.obj){ objMask=Uint8Array.from(atob(EMBEDDED.obj),ch=>ch.charCodeAt(0));
+      document.getElementById("toggle").style.display=""; }
+    buildSplats(c.n,c.pos,c.scale,c.quat,c.col, EMBEDDED.k||2.6);
     document.getElementById("title").textContent=EMBEDDED.title||"Digital twin"; showResult(EMBEDDED.result); }
   else { const q=new URLSearchParams(location.search).get("scene");
     if(q){ document.getElementById("title").textContent="Loading scene…"; fetch(q).then(r=>r.arrayBuffer()).then(loadBuf).catch(e=>showErr(String(e))); }
