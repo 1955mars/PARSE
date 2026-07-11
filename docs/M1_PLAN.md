@@ -74,11 +74,19 @@ Given an `Arrangement` (per-object rigid transform T=(R,t)) + the segmented `Gau
 ✅ prompt → an image with the object visibly, correctly moved, from the source view. **v1 accepts
 disocclusion holes** (see M1-5).
 
-**M1-5 · Disocclusion inpainting** *(resolves [SPIKE-7], the hard gap)* — `recon` lane.
-Moving an object reveals a **hole**: the background *under/behind* it was never observed, and its
-unseen back faces are missing. Evaluate **2D image inpainting** (diffusion on the rendered frame) vs
-**3D Gaussian infilling**. ✅ feasibility note + a first pass that removes the obvious hole. *Blocks
-the clean v2 render; not v1.*
+**M1-5 · Disocclusion inpainting** *(resolves [SPIKE-7], the hard gap)* — `recon` lane. ✅ **DONE (Tier-1).**
+Moving an object reveals a **hole**: the background *under/behind* it was never observed. Resolution:
+clean selection + on-device 2D fill, all permissive / no-CUDA.
+- **Selection:** color+spatial region-growing (the engine's `SegmentationModule` rule) *fails* on a
+  COLMAP-scaled splat — the density percolation window is razor-thin and wood ≈ stone in base color.
+  Instead lift a **MobileSAM** (Apache-2.0) 2D mask to 3D by depth (`recon/tools/splat_segment.py`).
+- **Fill:** repaint the vacated footprint with **LaMa** (Apache-2.0), ~12s on CPU
+  (`recon/tools/splat_inpaint.py`). Most of the apparent hole is real background seen from other views;
+  only the footprint under the object is truly unseen, so the fill stays small.
+- **Result:** garden table relocated with no ground carried, origin healed (`docs/img/m1-5/`).
+- **Tier-2 (GPU follow-up):** multi-view-consistent heal — 2D inpaint a reference view → lift to new
+  Gaussians → cross-view refine (**AuraFusion360**-class, Apache-2.0, CUDA). Behind the recon Python
+  boundary; for scale on an NVIDIA box.
 
 **M1-6 · Gateway + clients** — `gateway` / `ios` / `web` lanes. *(dep: result schema)*
 Thin API gateway; minimal iOS capture/upload; web Three.js viewer for the twin + result image.

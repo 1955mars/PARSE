@@ -30,5 +30,21 @@ python tools/splat_render.py scene.ply --out before.png after.png \
   --select=0,0.25,0.5,-3,0.9 --move=-1.8,0,-0.3        # cx,cz,rxz,ylo,yhi  and  dx,dy,dz
 ```
 `--select` is a world-space box (XZ cylinder + Y band) picking the object; `--tint` marks the moved
-Gaussians red. Sample output: `../docs/img/m1-4/garden_{before,after,after_tinted}.jpg`. The dark
-patch behind a moved object is disocclusion (un-observed geometry) — inpainting is M1-5 / SPIKE-7.
+Gaussians red. Sample output: `../docs/img/m1-4/garden_{before,after,after_tinted}.jpg`.
+
+## Segment cleanly + heal the disocclusion (M1-5)
+A box can't tell an object from the ground it rests on. `tools/splat_segment.py` segments the object
+in 2D with **MobileSAM** (Apache-2.0) and lifts the mask into 3D by depth, so the cut follows the
+object. `tools/splat_inpaint.py` then moves it and fills the vacated footprint with **LaMa**
+(Apache-2.0) — all CPU/Metal, no CUDA. Install the extras: `pip install -e ".[edit]"`.
+```bash
+# 1) segment (needs mobile_sam.pt): writes a boolean selection.npy + a highlight preview
+python tools/splat_segment.py scene.ply --checkpoint mobile_sam.pt --out table.npy
+# 2) move the selected object and heal the hole it leaves
+python tools/splat_inpaint.py scene.ply --selection table.npy --move=-1.8,0,-0.3 --out healed.png
+```
+Sample output: `../docs/img/m1-5/garden_{box_vs_sam,before,after,healed}.jpg`. Why SAM and not the
+engine's color+spatial clustering? On a COLMAP-scaled splat the density gives a razor-thin percolation
+window and wood ≈ stone in color, so region-growing can't isolate the table (see `docs/M1_PLAN.md`).
+This is the on-device **Tier-1**; the multi-view-consistent heal (AuraFusion360-class) is the GPU-tier
+follow-up.
