@@ -29,3 +29,8 @@ target_link_libraries(mesh_extraction_tests PRIVATE parse_engine GTest::gtest GT
 target_compile_definitions(mesh_extraction_tests PRIVATE
     PARSE_SAMPLE_DIR="${CMAKE_SOURCE_DIR}/data/sample")
 gtest_discover_tests(mesh_extraction_tests)
+
+# M0-7 physics — Bullet drop-to-rest: settle + no fall-through + determinism.
+add_executable(physics_tests test_physics.cpp)
+target_link_libraries(physics_tests PRIVATE parse_engine GTest::gtest GTest::gtest_main)
+gtest_discover_tests(physics_tests)

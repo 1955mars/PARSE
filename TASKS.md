@@ -47,8 +47,14 @@ contracts → ingest → segmentation → mesh → physics → render → orches
       the surface is enclosed (watertight guaranteed). 4 tests in `test_mesh_extraction.cpp`
       (mug: 30k tris, every edge shared by exactly 2 tris, centroid/verts in the mug region,
       byte-identical re-run, bad-request errors); 30 pass.
-- [ ] **M0-7** implement `Physics` adapter (Bullet): build SceneGraph, hand-set materials,
-      drop-to-rest. *Lane:* physics. *Done:* no fall-through test.
+- [x] **M0-7** implement `Physics` adapter (Bullet): build SceneGraph, hand-set materials,
+      drop-to-rest. *Lane:* physics. *Done:* Bullet `btDiscreteDynamicsWorld`; static objects
+      (is_static) → concave `btBvhTriangleMeshShape`, dynamic → convex hull (`btShapeHull`) with
+      mass = density·volume; hulls centered on the mesh centroid so the body origin is its COM.
+      Small collision margin (1 mm) so cm-scale objects rest flush; fixed 1/240 s single-substep
+      steps for determinism; settles when every dynamic body stays below the rest thresholds for
+      a 24-step window. 4 tests in `test_physics.cpp` (no fall-through/rests on table, static-only
+      immediate settle, determinism, degenerate-mesh rejected); 34 pass. Adds `bullet3` (Zlib).
 - [ ] **M0-8** resolve **[SPIKE-2]** (headless GL), implement `Render` (mesh path) + `main.cpp`.
       *Lane:* render. *Done:* non-empty PNG from CLI.
 - [ ] **M0-9** wire `Orchestrator` for the M0 slice; end-to-end CLI run.
