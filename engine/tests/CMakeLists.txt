@@ -22,3 +22,10 @@ target_link_libraries(segmentation_tests PRIVATE parse_engine GTest::gtest GTest
 target_compile_definitions(segmentation_tests PRIVATE
     PARSE_SAMPLE_DIR="${CMAKE_SOURCE_DIR}/data/sample")
 gtest_discover_tests(segmentation_tests)
+
+# M0-6 mesh extraction — voxel occupancy + marching tetrahedra on the mug cluster.
+add_executable(mesh_extraction_tests test_mesh_extraction.cpp)
+target_link_libraries(mesh_extraction_tests PRIVATE parse_engine GTest::gtest GTest::gtest_main)
+target_compile_definitions(mesh_extraction_tests PRIVATE
+    PARSE_SAMPLE_DIR="${CMAKE_SOURCE_DIR}/data/sample")
+gtest_discover_tests(mesh_extraction_tests)

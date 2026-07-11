@@ -40,8 +40,13 @@ contracts → ingest → segmentation → mesh → physics → render → orches
       mug-to-table gap (5 mm), so no pure-spatial threshold separates them cleanly.
       Deterministic (index-ordered unions). 6 tests in `test_segmentation.cpp` (≥2 clusters,
       background-largest, mug bbox golden, full partition, determinism); 26 pass.
-- [ ] **M0-6** implement `MeshExtraction` (voxel grid + marching cubes) for one object.
-      *Lane:* mesh. *Done:* watertight/manifold + >100 tris test.
+- [x] **M0-6** implement `MeshExtraction` (voxel grid + marching cubes) for one object.
+      *Lane:* mesh. *Done:* a cluster's splats are voxelized into a union-of-ellipsoids occupancy
+      field (per-splat Mahalanobis distance, thresholded at `iso_std`) and isosurfaced with the
+      M0-4 marching-tetrahedra core → watertight, manifold, deterministic `Mesh`. Grid is padded so
+      the surface is enclosed (watertight guaranteed). 4 tests in `test_mesh_extraction.cpp`
+      (mug: 30k tris, every edge shared by exactly 2 tris, centroid/verts in the mug region,
+      byte-identical re-run, bad-request errors); 30 pass.
 - [ ] **M0-7** implement `Physics` adapter (Bullet): build SceneGraph, hand-set materials,
       drop-to-rest. *Lane:* physics. *Done:* no fall-through test.
 - [ ] **M0-8** resolve **[SPIKE-2]** (headless GL), implement `Render` (mesh path) + `main.cpp`.
