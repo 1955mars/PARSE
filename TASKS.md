@@ -33,8 +33,13 @@ contracts → ingest → segmentation → mesh → physics → render → orches
       Eigen-only) that produces watertight/manifold meshes. 5 tests in `test_mesh_geometry.cpp`
       (sphere SDF: >100 tris, manifold edges, Euler V−E+F=2, on-surface, deterministic); 21 pass.
       Occupancy-field-from-Gaussians + module wiring left for M0-6.
-- [ ] **M0-5** implement `Segmentation` (overlap-edge graph → connected components).
-      *Lane:* segmentation. *Done:* ≥2 clusters on sample; mug bbox golden.
+- [x] **M0-5** implement `Segmentation` (overlap-edge graph → connected components).
+      *Lane:* segmentation. *Done:* overlap-edge graph (proximity **+** base-color gate) →
+      union-find connected components; largest cluster = background (id 0). Color gating is
+      required because the fixture's table top is sampled far sparser (~31 mm) than the
+      mug-to-table gap (5 mm), so no pure-spatial threshold separates them cleanly.
+      Deterministic (index-ordered unions). 6 tests in `test_segmentation.cpp` (≥2 clusters,
+      background-largest, mug bbox golden, full partition, determinism); 26 pass.
 - [ ] **M0-6** implement `MeshExtraction` (voxel grid + marching cubes) for one object.
       *Lane:* mesh. *Done:* watertight/manifold + >100 tris test.
 - [ ] **M0-7** implement `Physics` adapter (Bullet): build SceneGraph, hand-set materials,
