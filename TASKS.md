@@ -79,8 +79,14 @@ contracts → ingest → segmentation → mesh → physics → render → orches
       Deterministic (fixed candidate pattern, no RNG). 7 tests in `test_rearrange.cpp`; 49 pass.
 - [~] **M1-2** `Material` LLM adapter replaces hand-set props. *Lane:* material.
       *(deferred after Rearrange; then it's the loop's.)*
-- [~] **M1-4** splat re-render: transform moved object's Gaussians + msplat `render_from_pose`. *Lane:* recon.
-      *(operator — msplat/Metal, outside the loop's engine-core gate.)*
+- [x] **M1-4** splat re-render: transform moved object's Gaussians + re-render as splats. *Lane:* recon.
+      *Done:* `recon/tools/splat_render.py` — a permissive self-contained **EWA** rasterizer (numpy+Pillow,
+      no CUDA). msplat renders only its *own* trained Gaussians, so we rasterize the edited `.ply` directly:
+      project → 2D EWA covariance via the projection Jacobian → depth-sort → front-to-back alpha composite.
+      Demo on the real **garden** splat (~300k Gaussians, trained on-device with msplat/Metal): the round
+      table + vase is selected by a world-space box, translated onto the lawn, and re-rendered from a
+      synthesized centroid-framing camera (`docs/img/m1-4/garden_{before,after,after_tinted}.jpg`).
+      The dark patch left behind is genuine disocclusion → **M1-5** (SPIKE-7) inpainting fills it.
 - [~] **M1-5** disocclusion inpainting (**[SPIKE-7]**). *Lane:* recon. *(operator — msplat/Metal.)*
 - [~] **M1-6** gateway + minimal iOS capture/upload + web Three.js viewer. *Lanes:* gateway/ios/web.
       *(operator — outside engine-core.)*
