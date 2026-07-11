@@ -3,3 +3,10 @@ add_executable(engine_tests test_types.cpp)
 target_link_libraries(engine_tests PRIVATE parse_engine GTest::gtest GTest::gtest_main)
 include(GoogleTest)
 gtest_discover_tests(engine_tests)
+
+# M0-3 ingest golden test — runs against the committed data/sample fixture.
+add_executable(ingest_tests test_ingest.cpp)
+target_link_libraries(ingest_tests PRIVATE parse_engine GTest::gtest GTest::gtest_main)
+target_compile_definitions(ingest_tests PRIVATE
+    PARSE_SAMPLE_DIR="${CMAKE_SOURCE_DIR}/data/sample")
+gtest_discover_tests(ingest_tests)
