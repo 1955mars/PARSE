@@ -87,7 +87,12 @@ contracts → ingest → segmentation → mesh → physics → render → orches
       table + vase is selected by a world-space box, translated onto the lawn, and re-rendered from a
       synthesized centroid-framing camera (`docs/img/m1-4/garden_{before,after,after_tinted}.jpg`).
       The dark patch left behind is genuine disocclusion → **M1-5** (SPIKE-7) inpainting fills it.
-- [~] **M1-5** disocclusion inpainting (**[SPIKE-7]**). *Lane:* recon. *(operator — msplat/Metal.)*
+- [x] **M1-5** disocclusion inpainting (**[SPIKE-7]** resolved, Tier-1). *Lane:* recon. *(operator.)*
+      *Done:* clean object selection + on-device heal, all permissive/no-CUDA. `splat_segment.py` lifts a
+      **MobileSAM** 2D mask to 3D by depth (color+spatial region-grow can't separate wood≈stone on a
+      COLMAP-scaled splat — percolation window too thin); `splat_inpaint.py` moves it and fills the
+      vacated footprint with **LaMa** (~12s CPU). Demo: garden table moved with no ground carried,
+      origin healed (`docs/img/m1-5/`). Multi-view-consistent heal (AuraFusion360-class) = GPU-tier follow-up.
 - [~] **M1-6** gateway + minimal iOS capture/upload + web Three.js viewer. *Lanes:* gateway/ios/web.
       *(operator — outside engine-core.)*
 - [ ] replace the synthetic M0-0 fixture with a real capture (exercises SPIKE-3). *(human/GPU)*

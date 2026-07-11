@@ -8,6 +8,13 @@ dependencies = [
   "numpy",
 ]
 
+# Optional extras for the splat-editing tools (tools/splat_{render,segment,inpaint}.py).
+# All permissive; all CPU/Metal, no CUDA. Install with e.g. `pip install -e ".[edit]"`.
+[project.optional-dependencies]
+segment = ["pillow", "scipy", "mobile-sam", "torch", "torchvision"]  # SAM mask -> 3D lift (Apache-2.0)
+inpaint = ["pillow", "opencv-python-headless", "simple-lama-inpainting"]  # LaMa disocclusion heal (Apache-2.0)
+edit = ["pillow", "scipy", "opencv-python-headless", "mobile-sam", "torch", "torchvision", "simple-lama-inpainting"]
+
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"

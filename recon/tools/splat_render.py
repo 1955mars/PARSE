@@ -67,8 +67,12 @@ def orbit_camera(xyz, W=1600, H=1040, fov_deg=60, elev=1.0, azim=0.0, dist_mul=2
     return dict(fx=f, fy=f, cx=W / 2, cy=H / 2, W=W, H=H, R=R, t=-R @ pos)
 
 
-def render(g, cam, highlight=None, max_radius=160, bg=(0.05, 0.05, 0.06)):
-    """Rasterize Gaussians `g` from `cam`. `highlight` (bool mask) tints those Gaussians red."""
+def render(g, cam, highlight=None, max_radius=160, bg=(0.05, 0.05, 0.06), return_depth=False):
+    """Rasterize Gaussians `g` from `cam`. `highlight` (bool mask) tints those Gaussians red.
+
+    With return_depth=True, also returns (depth, coverage): the alpha-weighted surface depth and
+    accumulated opacity per pixel — used to lift a 2D mask back to the front-surface Gaussians.
+    """
     fx, fy, cx, cy = cam["fx"], cam["fy"], cam["cx"], cam["cy"]
     W, H = int(cam["W"]), int(cam["H"])
     R, t = cam["R"], cam["t"]
@@ -99,9 +103,9 @@ def render(g, cam, highlight=None, max_radius=160, bg=(0.05, 0.05, 0.06)):
     rad = np.clip(np.ceil(3 * np.sqrt(np.maximum(cov2d[:, 0, 0], cov2d[:, 1, 1]))).astype(int), 1, max_radius)
     keep = ok & (u > -rad) & (u < W + rad) & (v > -rad) & (v < H + rad) & (op > 0.05)
     order = np.argsort(z[keep])                                  # front -> back
-    ui, vi, radi, ci, opi, invi = (u[keep][order], v[keep][order], rad[keep][order],
-                                   col[keep][order], op[keep][order], inv[keep][order])
-    img = np.zeros((H, W, 3)); T = np.ones((H, W))              # accumulator + transmittance
+    ui, vi, radi, ci, opi, invi, zi = (u[keep][order], v[keep][order], rad[keep][order],
+                                       col[keep][order], op[keep][order], inv[keep][order], z[keep][order])
+    img = np.zeros((H, W, 3)); T = np.ones((H, W)); D = np.zeros((H, W))   # colour, transmittance, depth
     for k in range(len(ui)):
         r = radi[k]; x0, y0 = int(ui[k]), int(vi[k])
         xa, xb = max(0, x0 - r), min(W, x0 + r + 1)
@@ -116,9 +120,14 @@ def render(g, cam, highlight=None, max_radius=160, bg=(0.05, 0.05, 0.06)):
         tile = T[ya:yb, xa:xb]
         w = a * tile
         img[ya:yb, xa:xb] += w[:, :, None] * ci[k]
+        D[ya:yb, xa:xb] += w * zi[k]
         T[ya:yb, xa:xb] = tile * (1 - a)
     img += T[:, :, None] * np.asarray(bg)
-    return (np.clip(img, 0, 1) * 255).astype(np.uint8)
+    rgb = (np.clip(img, 0, 1) * 255).astype(np.uint8)
+    if return_depth:
+        cover = 1 - T
+        return rgb, D / np.maximum(cover, 1e-4), cover
+    return rgb
 
 
 def select_box(xyz, cx, cz, rxz, ylo, yhi):
