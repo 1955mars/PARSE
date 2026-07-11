@@ -25,7 +25,14 @@ contracts → ingest → segmentation → mesh → physics → render → orches
       `Ingest` reads binary-LE PLY → `GaussianCloud` (opacity sigmoid, scale exp, rot wxyz)
       and `cameras.json` → `vector<Camera>` via self-contained parsers, no new deps.
       5 golden/behavior tests in `engine/tests/test_ingest.cpp`; 16 tests pass.)*
-- [ ] **M0-4** resolve **[SPIKE-1]**: Open3D vs PCL+CGAL geometry stack. *Lane:* mesh.
+- [x] **M0-4** resolve **[SPIKE-1]**: Open3D vs PCL+CGAL geometry stack. *Lane:* mesh.
+      *Done:* SPIKE-1 resolved to a **self-contained** stack (`docs/spikes/SPIKE-1-geometry-stack.md`):
+      Open3D has no vcpkg port; PCL/CGAL pull tens of Boost libs (+gmp/mpfr/qhull) that would bloat
+      the laptop-testable `engine-core` for an algorithm we own. Shipped a deterministic
+      marching-tetrahedra isosurface core (`engine/{include,src}/…/mesh/MarchingTetrahedra.*`,
+      Eigen-only) that produces watertight/manifold meshes. 5 tests in `test_mesh_geometry.cpp`
+      (sphere SDF: >100 tris, manifold edges, Euler V−E+F=2, on-surface, deterministic); 21 pass.
+      Occupancy-field-from-Gaussians + module wiring left for M0-6.
 - [ ] **M0-5** implement `Segmentation` (overlap-edge graph → connected components).
       *Lane:* segmentation. *Done:* ≥2 clusters on sample; mug bbox golden.
 - [ ] **M0-6** implement `MeshExtraction` (voxel grid + marching cubes) for one object.
