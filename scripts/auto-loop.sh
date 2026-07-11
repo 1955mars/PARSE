@@ -12,7 +12,8 @@
 #      the issue for a decision comment. On a decision it resumes claude with it and
 #      closes the issue; on timeout it leaves the issue open and idles.
 #   5. Build + test (engine-core). Open a PR (draft if red) titled with the task.
-#   6. Poll every $POLL_SECONDS until the PR is merged or closed.
+#   6. Poll the PR: once it is approved (a formal Approve OR a comment saying approved/lgtm)
+#      AND CI is green, the loop merges it itself. Changes-requested holds; closed advances.
 #   7. On merge: remove the worktree, delete the branch, pull main, loop.
 #
 # The loop NEVER pushes to main directly — all changes land via PR review.
@@ -152,9 +153,41 @@ build_and_test() {  # $1=worktree path
       && ctest --preset engine-core ) >>"$LOG" 2>&1 && echo PASS || echo FAIL
 }
 
-# Poll until the PR for $1 (branch) is merged/closed. Echo MERGED / CLOSED.
+# Aggregate CI state for a branch's PR: pass / pending / fail.
+ci_state() {  # $1=branch
+  local buckets
+  buckets="$(cd "$REPO" && gh pr checks "$1" --json bucket --jq '.[].bucket' 2>/dev/null)"
+  [ -z "$buckets" ] && { echo pending; return; }           # no checks reported yet
+  printf '%s\n' "$buckets" | grep -qE '^(fail|cancel)$' && { echo fail; return; }
+  printf '%s\n' "$buckets" | grep -q  '^pending$'        && { echo pending; return; }
+  echo pass                                                # only pass/skipping left
+}
+
+# Approval signal for a PR: approved / changes / none.
+# Counts a formal GitHub "Approve" OR a human comment saying approved/lgtm/etc.
+# A recent comment wins over a stale review; loop-posted comments are ignored via the marker.
+approval_signal() {  # $1=branch
+  local br="$1" comment lc review
+  comment="$(cd "$REPO" && gh pr view "$br" --json comments \
+    --jq "[.comments[]|select(.body|contains(\"$LOOP_MARKER\")|not)]|last|.body // \"\"" 2>/dev/null)"
+  lc="$(printf '%s' "$comment" | tr '[:upper:]' '[:lower:]')"
+  if [ -n "$lc" ]; then
+    printf '%s' "$lc" | grep -qE '(not approv|do ?n.?t merge|do not merge|reject|request.*change|changes requested)' \
+      && { echo changes; return; }
+    printf '%s' "$lc" | grep -qE '(^|[^a-z])(approved?|lgtm|ship ?it|merge ?it)([^a-z]|$)' \
+      && { echo approved; return; }
+  fi
+  review="$(cd "$REPO" && gh pr view "$br" --json reviews \
+    --jq '[.reviews[]|select(.state=="APPROVED" or .state=="CHANGES_REQUESTED")]|last|.state // ""' 2>/dev/null)"
+  [ "$review" = "APPROVED" ]         && { echo approved; return; }
+  [ "$review" = "CHANGES_REQUESTED" ] && { echo changes;  return; }
+  echo none
+}
+
+# Wait until the PR is approved (review or comment) + CI green -> merge & echo MERGED.
+# Also returns MERGED if it was merged out-of-band, CLOSED if closed, STOP on stop-file.
 poll_pr() {  # $1=branch
-  local br="$1" state
+  local br="$1" state sig ci
   while true; do
     [ -f "$STOP_FILE" ] && { echo STOP; return; }
     state="$(cd "$REPO" && gh pr view "$br" --json state --jq .state 2>/dev/null)"
@@ -162,7 +195,21 @@ poll_pr() {  # $1=branch
       MERGED) echo MERGED; return ;;
       CLOSED) echo CLOSED; return ;;
     esac
-    log "  … PR[$br] state=${state:-unknown}; sleeping ${POLL_SECONDS}s"
+    sig="$(approval_signal "$br")"
+    if [ "$sig" = "approved" ]; then
+      ci="$(ci_state "$br")"
+      if [ "$ci" = "pass" ]; then
+        log "  PR[$br] approved + CI green → merging"
+        if (cd "$REPO" && gh pr merge "$br" --squash >>"$LOG" 2>&1); then echo MERGED; return; fi
+        log "  ! merge failed for $br; will retry"
+      else
+        log "  PR[$br] approved but CI=$ci; waiting to merge"
+      fi
+    elif [ "$sig" = "changes" ]; then
+      log "  … PR[$br] changes requested; holding (resolve on the PR)"
+    else
+      log "  … PR[$br] awaiting approval; sleeping ${POLL_SECONDS}s"
+    fi
     sleep "$POLL_SECONDS"
   done
 }
@@ -208,7 +255,7 @@ poll_issue_for_decision() {  # $1=issue number
 run_iteration() {
   ( cd "$REPO" && git fetch origin --quiet && git checkout "$MAIN" --quiet && git pull --quiet origin "$MAIN" )
 
-  local sel id lane human br wt prompt result state pr_flag issue_url issue_num decision
+  local sel id lane human br wt prompt result state pr_flag issue_url issue_num decision adopt
   sel="$(select_task)"
   IFS='|' read -r id lane human <<<"$sel"
 
@@ -225,11 +272,17 @@ run_iteration() {
   wt="$WT_ROOT/$br"
   log "Selected task $id (lane=$lane) -> branch $br"
 
+  # Adopt an already-open PR for this task (e.g. after a restart) instead of redoing it.
+  adopt="$(cd "$REPO" && gh pr list --state open --head "$br" --json number --jq '.[0].number // ""' 2>/dev/null)"
+
   if [ "$DRY_RUN" = "1" ]; then
-    log "[DRY_RUN] would: worktree add $wt off origin/$MAIN, run claude, build/test, open PR."
+    log "[DRY_RUN] would: ${adopt:+adopt open PR #$adopt; }worktree $wt, run claude, build/test, open PR."
     return 0
   fi
 
+  if [ -n "$adopt" ]; then
+    log "  task $id already has open PR #$adopt ($br) — adopting; skipping re-implementation."
+  else
   # fresh worktree off the latest main
   git -C "$REPO" worktree remove --force "$wt" 2>/dev/null
   git -C "$REPO" branch -D "$br" 2>/dev/null
@@ -311,12 +364,13 @@ Generated by scripts/auto-loop.sh. Review and merge in chat; CI will re-verify.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)" ) >>"$LOG" 2>&1
   log "  PR opened for $br (build+test=$result)."
+  fi
 
-  # wait for review/merge
+  # wait for approval + merge (shared by freshly-built and adopted PRs)
   state="$(poll_pr "$br")"
   log "  PR[$br] -> $state"
   if [ "$state" = "MERGED" ]; then
-    git -C "$REPO" worktree remove --force "$wt"
+    git -C "$REPO" worktree remove --force "$wt" 2>/dev/null
     git -C "$REPO" branch -D "$br" 2>/dev/null
     git -C "$REPO" push origin --delete "$br" 2>/dev/null
     ( cd "$REPO" && git checkout "$MAIN" --quiet && git pull --quiet origin "$MAIN" )
