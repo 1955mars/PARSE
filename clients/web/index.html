@@ -1,0 +1,250 @@
+<!doctype html>
+<!-- PARSE web viewer (M1-6, web lane). Self-contained: raw WebGL point-cloud viewer for the
+     digital twin + the rearrangement result. No external dependencies (matches the project's
+     permissive, self-contained ethos). Loads a 3DGS scene.ply (drag-drop / ?scene=URL / embedded)
+     and, if present, a RearrangeResult (contracts/schemas/result.schema.json) as before/after. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PARSE — digital twin viewer</title>
+<style>
+  :root {
+    --bg:#111410; --panel:rgba(18,21,15,.82); --line:rgba(232,227,205,.14);
+    --text:#e9e4d3; --dim:#9ea393; --green:#a7c169; --clay:#c67f52;
+    --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text);
+    font-family:var(--sans); overflow:hidden; }
+  #gl { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; cursor:grab; }
+  #gl.drag { cursor:grabbing; }
+  .panel { position:fixed; background:var(--panel); border:1px solid var(--line); border-radius:12px;
+    backdrop-filter:blur(10px); }
+  #hud { top:16px; left:16px; padding:16px 18px; max-width:300px; }
+  #hud h1 { font-size:15px; margin:0 0 2px; letter-spacing:.02em; }
+  #hud .ey { font-family:var(--mono); font-size:10.5px; letter-spacing:.22em; text-transform:uppercase;
+    color:var(--green); margin-bottom:9px; }
+  #hud p { margin:0; font-size:12.5px; color:var(--dim); line-height:1.5; }
+  #stat { font-family:var(--mono); font-size:11px; color:var(--dim); margin-top:10px; }
+  #stat b { color:var(--text); font-variant-numeric:tabular-nums; }
+  .row { display:flex; align-items:center; gap:9px; margin-top:12px; font-size:12px; color:var(--dim); }
+  input[type=range] { flex:1; accent-color:var(--green); }
+  #result { bottom:16px; left:16px; right:16px; margin:0 auto; max-width:760px; padding:12px;
+    display:none; }
+  #result.on { display:block; }
+  #result .head { display:flex; align-items:center; gap:10px; font-family:var(--mono); font-size:11px;
+    letter-spacing:.06em; color:var(--dim); margin-bottom:10px; }
+  .badge { padding:3px 8px; border-radius:999px; font-size:10px; letter-spacing:.08em; text-transform:uppercase;
+    border:1px solid; }
+  .badge.ok { color:var(--green); border-color:color-mix(in srgb,var(--green) 55%,transparent); }
+  .badge.no { color:var(--clay); border-color:color-mix(in srgb,var(--clay) 55%,transparent); }
+  .imgs { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .imgs figure { margin:0; }
+  .imgs img { width:100%; border-radius:8px; border:1px solid var(--line); display:block; background:#000; }
+  .imgs figcaption { font-family:var(--mono); font-size:10px; letter-spacing:.1em; text-transform:uppercase;
+    color:var(--dim); margin-top:6px; }
+  .scores { display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:10px; font-family:var(--mono);
+    font-size:11px; color:var(--dim); }
+  .scores b { color:var(--text); font-variant-numeric:tabular-nums; }
+  #drop { position:fixed; inset:0; display:none; align-items:center; justify-content:center;
+    background:rgba(10,12,8,.6); font-family:var(--mono); font-size:14px; color:var(--green);
+    border:2px dashed var(--green); z-index:5; }
+  #drop.on { display:flex; }
+  #err { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); font-family:var(--mono);
+    font-size:13px; color:var(--clay); text-align:center; display:none; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div id="hud" class="panel">
+  <div class="ey">PARSE · digital twin</div>
+  <h1 id="title">Loading…</h1>
+  <p>Drag to orbit · scroll to zoom · drop a <code>scene.ply</code> to load your own.</p>
+  <div id="stat"></div>
+  <div class="row"><span>points</span><input id="size" type="range" min="0.5" max="6" step="0.1" value="2"></div>
+</div>
+
+<div id="result" class="panel">
+  <div class="head"><span>Rearrangement result</span><span id="valid" class="badge"></span><span id="rid"></span></div>
+  <div class="imgs">
+    <figure><img id="beforeImg" alt="before"><figcaption>Before</figcaption></figure>
+    <figure><img id="afterImg" alt="after"><figcaption>After · moved &amp; healed</figcaption></figure>
+  </div>
+  <div id="scores" class="scores"></div>
+</div>
+
+<div id="drop">drop a 3DGS <code>&nbsp;.ply&nbsp;</code> to view</div>
+<div id="err"></div>
+
+<script>
+"use strict";
+// EMBEDDED is injected for a self-contained preview build; null in the repo (loads via drop / ?scene=).
+const EMBEDDED = window.__PARSE_EMBEDDED__ || null;
+const C0 = 0.28209479177387814;
+
+// ---- tiny mat4 (column-major) ------------------------------------------------
+const M = {
+  persp(fovy, asp, n, f) { const t = 1/Math.tan(fovy/2), d = n-f;
+    return [t/asp,0,0,0, 0,t,0,0, 0,0,(f+n)/d,-1, 0,0,2*f*n/d,0]; },
+  mul(a,b){ const o=new Array(16); for(let c=0;c<4;c++)for(let r=0;r<4;r++){let s=0;
+    for(let k=0;k<4;k++)s+=a[k*4+r]*b[c*4+k]; o[c*4+r]=s;} return o; },
+  look(e,t,u){ const z=norm(sub(e,t)), x=norm(cross(u,z)), y=cross(z,x);
+    return [x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0,
+            -dot(x,e),-dot(y,e),-dot(z,e),1]; },
+};
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const norm=a=>{const l=Math.hypot(a[0],a[1],a[2])||1;return[a[0]/l,a[1]/l,a[2]/l];};
+
+// ---- WebGL setup -------------------------------------------------------------
+const cvs = document.getElementById("gl");
+const gl = cvs.getContext("webgl", { antialias:true, alpha:false });
+if (!gl) { showErr("WebGL is not available in this browser."); }
+
+const VS = `
+attribute vec3 aPos; attribute vec3 aCol;
+uniform mat4 uMVP; uniform mat4 uMV; uniform float uSize;
+varying vec3 vCol;
+void main(){ vCol=aCol; vec4 mv=uMV*vec4(aPos,1.0); gl_Position=uMVP*vec4(aPos,1.0);
+  gl_PointSize = clamp(uSize * 120.0 / -mv.z, 1.0, 24.0); }`;
+const FS = `
+precision mediump float; varying vec3 vCol;
+void main(){ vec2 d=gl_PointCoord-vec2(0.5); if(dot(d,d)>0.25) discard;
+  gl_FragColor=vec4(vCol,1.0); }`;
+
+function compile(type,src){ const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(s); return s; }
+let prog, aPos, aCol, uMVP, uMV, uSize, posBuf, colBuf, count=0;
+if (gl) {
+  prog=gl.createProgram(); gl.attachShader(prog,compile(gl.VERTEX_SHADER,VS));
+  gl.attachShader(prog,compile(gl.FRAGMENT_SHADER,FS)); gl.linkProgram(prog); gl.useProgram(prog);
+  aPos=gl.getAttribLocation(prog,"aPos"); aCol=gl.getAttribLocation(prog,"aCol");
+  uMVP=gl.getUniformLocation(prog,"uMVP"); uMV=gl.getUniformLocation(prog,"uMV");
+  uSize=gl.getUniformLocation(prog,"uSize");
+  posBuf=gl.createBuffer(); colBuf=gl.createBuffer();
+  gl.enable(gl.DEPTH_TEST); gl.clearColor(0.067,0.078,0.063,1);
+}
+
+// ---- camera (orbit) ----------------------------------------------------------
+let target=[0,0,0], theta=0.9, phi=0.5, dist=4, sizeScale=2;
+function eye(){ return [ target[0]+dist*Math.cos(phi)*Math.cos(theta),
+                         target[1]+dist*Math.sin(phi),
+                         target[2]+dist*Math.cos(phi)*Math.sin(theta) ]; }
+function draw(){
+  if(!gl||!count) return;
+  const w=cvs.width, h=cvs.height; gl.viewport(0,0,w,h);
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  const mv=M.look(eye(),target,[0,1,0]);
+  const mvp=M.mul(M.persp(1.0, w/h, 0.01, 1000), mv);
+  gl.uniformMatrix4fv(uMVP,false,new Float32Array(mvp));
+  gl.uniformMatrix4fv(uMV,false,new Float32Array(mv));
+  gl.uniform1f(uSize,sizeScale);
+  gl.bindBuffer(gl.ARRAY_BUFFER,posBuf); gl.enableVertexAttribArray(aPos); gl.vertexAttribPointer(aPos,3,gl.FLOAT,false,0,0);
+  gl.bindBuffer(gl.ARRAY_BUFFER,colBuf); gl.enableVertexAttribArray(aCol); gl.vertexAttribPointer(aCol,3,gl.FLOAT,false,0,0);
+  gl.drawArrays(gl.POINTS,0,count);
+}
+function resize(){ const d=window.devicePixelRatio||1; cvs.width=innerWidth*d; cvs.height=innerHeight*d; draw(); }
+addEventListener("resize",resize);
+
+// ---- upload a decoded cloud --------------------------------------------------
+function setCloud(pos,col){
+  count=pos.length/3;
+  gl.bindBuffer(gl.ARRAY_BUFFER,posBuf); gl.bufferData(gl.ARRAY_BUFFER,pos,gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER,colBuf); gl.bufferData(gl.ARRAY_BUFFER,col,gl.STATIC_DRAW);
+  // auto-frame: centre on centroid, distance from bbox diagonal
+  let lo=[1e9,1e9,1e9], hi=[-1e9,-1e9,-1e9];
+  for(let i=0;i<pos.length;i+=3) for(let k=0;k<3;k++){ lo[k]=Math.min(lo[k],pos[i+k]); hi[k]=Math.max(hi[k],pos[i+k]); }
+  target=[(lo[0]+hi[0])/2,(lo[1]+hi[1])/2,(lo[2]+hi[2])/2];
+  dist=Math.hypot(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2])*0.6; phi=0.35; theta=0.9;
+  document.getElementById("stat").innerHTML=`<b>${count.toLocaleString()}</b> points`;
+  resize();
+}
+
+// ---- 3DGS .ply parser (binary little-endian) ---------------------------------
+function parsePly(buf){
+  const bytes=new Uint8Array(buf); let hdr="",i=0;
+  while(i<bytes.length){ hdr+=String.fromCharCode(bytes[i++]); if(hdr.endsWith("end_header\n")) break; }
+  const lines=hdr.split("\n");
+  if(!/binary_little_endian/.test(hdr)) throw "only binary_little_endian PLY is supported";
+  let n=0; const props=[];
+  for(const l of lines){ const p=l.trim().split(/\s+/);
+    if(p[0]==="element"&&p[1]==="vertex") n=+p[2];
+    else if(p[0]==="property") props.push(p[2]); }
+  const stride=props.length*4, idx={}; props.forEach((p,k)=>idx[p]=k*4);
+  const dv=new DataView(buf,i); const step=Math.max(1,Math.floor(n/400000)); // cap ~400k
+  const keep=Math.ceil(n/step);
+  const pos=new Float32Array(keep*3), col=new Float32Array(keep*3); let m=0;
+  const gx=idx.x,gy=idx.y,gz=idx.z,fd0=idx.f_dc_0,fd1=idx.f_dc_1,fd2=idx.f_dc_2,op=idx.opacity;
+  for(let v=0;v<n;v+=step){ const b=v*stride;
+    if(op!==undefined){ const o=1/(1+Math.exp(-dv.getFloat32(b+op,true))); if(o<0.15) continue; }
+    pos[m*3]=dv.getFloat32(b+gx,true); pos[m*3+1]=-dv.getFloat32(b+gy,true); pos[m*3+2]=dv.getFloat32(b+gz,true); // flip Y (COLMAP y-down)
+    const cr=fd0!==undefined?0.5+C0*dv.getFloat32(b+fd0,true):0.7;
+    const cg=fd1!==undefined?0.5+C0*dv.getFloat32(b+fd1,true):0.7;
+    const cb=fd2!==undefined?0.5+C0*dv.getFloat32(b+fd2,true):0.7;
+    col[m*3]=clamp01(cr); col[m*3+1]=clamp01(cg); col[m*3+2]=clamp01(cb); m++; }
+  return { pos:pos.subarray(0,m*3), col:col.subarray(0,m*3) };
+}
+const clamp01=x=>x<0?0:x>1?1:x;
+
+// ---- result panel ------------------------------------------------------------
+function showResult(r){
+  if(!r) return;
+  const el=document.getElementById("result"); el.classList.add("on");
+  document.getElementById("rid").textContent=r.scene_id?("scene "+r.scene_id):"";
+  if(r.before) document.getElementById("beforeImg").src=r.before;
+  if(r.after) document.getElementById("afterImg").src=r.after;
+  const a=(r.arrangements&&r.arrangements[0])||r; // accept full schema or a flat preview
+  const v=document.getElementById("valid");
+  if(a.physically_valid!==undefined){ v.textContent=a.physically_valid?"physically valid":"invalid";
+    v.className="badge "+(a.physically_valid?"ok":"no"); }
+  if(a.scores){ document.getElementById("scores").innerHTML=
+    Object.entries(a.scores).map(([k,x])=>`${k} <b>${(+x).toFixed(2)}</b>`).join(""); }
+}
+
+// ---- inputs: drop / query / embedded ----------------------------------------
+function loadArrayBuffer(buf){ try{ const c=parsePly(buf); setCloud(c.pos,c.col);
+  document.getElementById("title").textContent="Digital twin"; }catch(e){ showErr(String(e)); } }
+function showErr(m){ const e=document.getElementById("err"); e.textContent=m; e.style.display="block"; }
+
+const drop=document.getElementById("drop");
+addEventListener("dragover",e=>{e.preventDefault();drop.classList.add("on");});
+addEventListener("dragleave",e=>{ if(e.relatedTarget===null) drop.classList.remove("on"); });
+addEventListener("drop",e=>{ e.preventDefault(); drop.classList.remove("on");
+  const f=e.dataTransfer.files[0]; if(f){ f.arrayBuffer().then(loadArrayBuffer); } });
+
+// pointer orbit
+let dragging=false,lx=0,ly=0;
+cvs.addEventListener("pointerdown",e=>{dragging=true;lx=e.clientX;ly=e.clientY;cvs.classList.add("drag");cvs.setPointerCapture(e.pointerId);});
+cvs.addEventListener("pointermove",e=>{ if(!dragging)return; theta-=(e.clientX-lx)*0.006; phi=Math.max(-1.4,Math.min(1.4,phi+(e.clientY-ly)*0.006)); lx=e.clientX;ly=e.clientY; draw(); });
+cvs.addEventListener("pointerup",()=>{dragging=false;cvs.classList.remove("drag");});
+cvs.addEventListener("wheel",e=>{e.preventDefault(); dist*=Math.exp(e.deltaY*0.001); draw();},{passive:false});
+document.getElementById("size").addEventListener("input",e=>{sizeScale=+e.target.value; draw();});
+
+// boot
+function boot(){
+  resize();
+  if(EMBEDDED){
+    const raw=Uint8Array.from(atob(EMBEDDED.points),c=>c.charCodeAt(0));
+    const f=new Float32Array(raw.buffer); const nn=f.length/6;
+    const pos=new Float32Array(nn*3), col=new Float32Array(nn*3);
+    for(let k=0;k<nn;k++){ pos[k*3]=f[k*6]; pos[k*3+1]=f[k*6+1]; pos[k*3+2]=f[k*6+2];
+      col[k*3]=f[k*6+3]; col[k*3+1]=f[k*6+4]; col[k*3+2]=f[k*6+5]; }
+    setCloud(pos,col); document.getElementById("title").textContent=EMBEDDED.title||"Digital twin";
+    showResult(EMBEDDED.result);
+  } else {
+    const q=new URLSearchParams(location.search).get("scene");
+    if(q){ fetch(q).then(r=>r.arrayBuffer()).then(loadArrayBuffer).catch(e=>showErr(String(e)));
+      document.getElementById("title").textContent="Loading scene…"; }
+    else { document.getElementById("title").textContent="Drop a scene.ply";
+      document.getElementById("stat").textContent="no scene loaded"; }
+  }
+  requestAnimationFrame(function loop(){ draw(); requestAnimationFrame(loop); });
+}
+if (gl) boot();
+</script>
+</body>
+</html>
