@@ -77,8 +77,16 @@ contracts → ingest → segmentation → mesh → physics → render → orches
       survivor is dropped to rest via `PhysicsModule` and validated (settled, no sink-through, stays on
       support). Scored (goal_match/clearance/displacement/stability/total) and ranked valid-first.
       Deterministic (fixed candidate pattern, no RNG). 7 tests in `test_rearrange.cpp`; 49 pass.
-- [~] **M1-2** `Material` LLM adapter replaces hand-set props. *Lane:* material.
-      *(deferred after Rearrange; then it's the loop's.)*
+- [x] **M1-2** `Material` LLM adapter replaces hand-set props. *Lane:* material.
+      *Done:* `MaterialModule` infers `MaterialProps` (density/friction/restitution/is_static) behind a
+      `MaterialClassifier` seam. `VlmMaterialClassifier` is the real vision-LLM path — the HTTP transport
+      is injected (prompt+crop → JSON), so engine-core needs no network and tests mock it; it parses a
+      flat JSON reply and **falls back to the heuristic** on any transport/parse error.
+      `HeuristicMaterialClassifier` is the deterministic offline default (AABB size/flatness → SI preset:
+      large-flat→static wood, small→ceramic). 9 tests in `test_material.cpp` (presets, heuristic
+      mug/table, determinism, empty-mesh error, injected-classifier delegation, VLM parse + both
+      fallbacks); 58 pass. Orchestrator still uses hand-set props — wiring `MaterialModule` in is a small
+      follow-up.
 - [x] **M1-4** splat re-render: transform moved object's Gaussians + re-render as splats. *Lane:* recon.
       *Done:* `recon/tools/splat_render.py` — a permissive self-contained **EWA** rasterizer (numpy+Pillow,
       no CUDA). msplat renders only its *own* trained Gaussians, so we rasterize the edited `.ply` directly:

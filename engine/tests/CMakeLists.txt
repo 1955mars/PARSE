@@ -53,3 +53,8 @@ gtest_discover_tests(orchestrator_tests)
 add_executable(rearrange_tests test_rearrange.cpp)
 target_link_libraries(rearrange_tests PRIVATE parse_engine GTest::gtest GTest::gtest_main)
 gtest_discover_tests(rearrange_tests)
+
+# M1-2 material — VLM classifier behind an interface (heuristic default, mock in tests).
+add_executable(material_tests test_material.cpp)
+target_link_libraries(material_tests PRIVATE parse_engine GTest::gtest GTest::gtest_main)
+gtest_discover_tests(material_tests)

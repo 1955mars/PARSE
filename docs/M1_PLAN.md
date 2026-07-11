@@ -95,6 +95,14 @@ Thin API gateway; minimal iOS capture/upload; web Three.js viewer for the twin +
 ---
 
 ## New / changed spikes
+- **[SPIKE-8] Local open-weight model for LLM logic** *(NEW, resolved-direction)* — run all LLM/VLM
+  logic on-device (Apple Silicon, Metal, **no CUDA**), permissive-only. Runtime: **MLX** (`mlx-vlm` /
+  `mlx-lm`; Ollama is also MLX-backed now). **Material VLM (M1-2):** **Qwen2.5-VL-3B** (Apache-2.0) or
+  **SmolVLM2-2.2B** (Apache-2.0); Phi-3.5-vision (MIT) is an alt. **Rearrange text (future):**
+  Qwen3-4B (Apache-2.0) or Phi-4-mini (MIT). Force valid JSON via grammar-constrained / schema-guided
+  decoding so `VlmMaterialClassifier::parse_response` never sees malformed output. Avoid Gemma/Llama —
+  custom acceptable-use licenses, not permissive. The model runs in a **Python sidecar in `recon/`**
+  (respects the C++↔Python boundary); the engine's injected transport just POSTs the crop → gets JSON.
 - **[SPIKE-7] Disocclusion inpainting** *(NEW)* — the real render gremlin (see M1-5). *Blocks v2 render.*
 - **[SPIKE-5] Hybrid mesh+splat compositing — DROPPED.** The all-splats render decision above removes
   the need for it. Recorded for history.
