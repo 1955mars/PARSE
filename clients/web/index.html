@@ -213,7 +213,9 @@ function buildSplats(n,pos,scale,quat,col,k,keepView){
     let lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];
     for(let i=0;i<n;i++)for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],pos[3*i+k]);hi[k]=Math.max(hi[k],pos[3*i+k]);}
     target=[(lo[0]+hi[0])/2,-(lo[1]+hi[1])/2,(lo[2]+hi[2])/2];      // note FLIPY on y for framing
-    dist=Math.hypot(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2])*0.32; phi=0.72; theta=1.62;
+    const diag=Math.hypot(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2]);
+    dist=diag*0.34; phi=0.72; theta=1.62;
+    minDist=diag*0.24; maxDist=diag*1.1;                            // clamp zoom: stay near capture-quality framing
   }
   dirty=true;
   document.getElementById("stat").innerHTML=`<b>${n.toLocaleString()}</b> splats`;
@@ -222,7 +224,7 @@ function buildSplats(n,pos,scale,quat,col,k,keepView){
 const fbits=(()=>{const f=new Float32Array(1),u=new Uint32Array(f.buffer);return v=>{f[0]=v;return u[0];};})();
 
 // ---- camera + sort + draw ----------------------------------------------------
-let target=[0,0,0], theta=2.2, phi=0.3, dist=4, dirty=true, lastK=1;
+let target=[0,0,0], theta=2.2, phi=0.3, dist=4, dirty=true, lastK=1, minDist=0.1, maxDist=1e4;
 let cloud=null, objMask=null, moveVec=[0,0,0], showAfter=false;   // before/after rearrangement toggle
 function eye(){ return [ target[0]+dist*Math.cos(phi)*Math.cos(theta),
                          target[1]+dist*Math.sin(phi),
@@ -311,7 +313,7 @@ let dragging=false,lx=0,ly=0;
 cvs.addEventListener("pointerdown",e=>{dragging=true;lx=e.clientX;ly=e.clientY;cvs.classList.add("drag");cvs.setPointerCapture(e.pointerId);});
 cvs.addEventListener("pointermove",e=>{ if(!dragging)return; theta-=(e.clientX-lx)*0.006; phi=Math.max(-1.5,Math.min(1.5,phi+(e.clientY-ly)*0.006)); lx=e.clientX;ly=e.clientY; dirty=true; });
 cvs.addEventListener("pointerup",()=>{dragging=false;cvs.classList.remove("drag");});
-cvs.addEventListener("wheel",e=>{e.preventDefault(); dist*=Math.exp(e.deltaY*0.001); dirty=true;},{passive:false});
+cvs.addEventListener("wheel",e=>{e.preventDefault(); dist=Math.min(maxDist,Math.max(minDist,dist*Math.exp(e.deltaY*0.001))); dirty=true;},{passive:false});
 
 // BEFORE/AFTER: translate the segmented object's Gaussians in world space and re-render (keep the view)
 document.getElementById("toggle").addEventListener("click",()=>{
