@@ -1,8 +1,8 @@
 <!doctype html>
-<!-- PARSE web viewer (M1-6, web lane). Self-contained: raw WebGL point-cloud viewer for the
-     digital twin + the rearrangement result. No external dependencies (matches the project's
-     permissive, self-contained ethos). Loads a 3DGS scene.ply (drag-drop / ?scene=URL / embedded)
-     and, if present, a RearrangeResult (contracts/schemas/result.schema.json) as before/after. -->
+<!-- PARSE web viewer (M1-6, web lane). Self-contained real-time 3D Gaussian-splat renderer
+     (WebGL2 EWA splatting: oriented anisotropic splats, depth-sorted, alpha-blended) + the
+     rearrangement result. No external dependencies. The EWA shader math follows the MIT-licensed
+     antimatter15/splat reference. Loads a 3DGS scene.ply (drop / ?scene=) or an embedded preview. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -10,50 +10,37 @@
 <title>PARSE — digital twin viewer</title>
 <style>
   :root {
-    --bg:#111410; --panel:rgba(18,21,15,.82); --line:rgba(232,227,205,.14);
+    --bg:#0d0f0b; --panel:rgba(18,21,15,.82); --line:rgba(232,227,205,.14);
     --text:#e9e4d3; --dim:#9ea393; --green:#a7c169; --clay:#c67f52;
     --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
     --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   }
   * { box-sizing:border-box; }
-  html,body { margin:0; height:100%; background:var(--bg); color:var(--text);
-    font-family:var(--sans); overflow:hidden; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font-family:var(--sans); overflow:hidden; }
   #gl { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; cursor:grab; }
   #gl.drag { cursor:grabbing; }
-  .panel { position:fixed; background:var(--panel); border:1px solid var(--line); border-radius:12px;
-    backdrop-filter:blur(10px); }
+  .panel { position:fixed; background:var(--panel); border:1px solid var(--line); border-radius:12px; backdrop-filter:blur(10px); }
   #hud { top:16px; left:16px; padding:16px 18px; max-width:300px; }
   #hud h1 { font-size:15px; margin:0 0 2px; letter-spacing:.02em; }
-  #hud .ey { font-family:var(--mono); font-size:10.5px; letter-spacing:.22em; text-transform:uppercase;
-    color:var(--green); margin-bottom:9px; }
+  #hud .ey { font-family:var(--mono); font-size:10.5px; letter-spacing:.22em; text-transform:uppercase; color:var(--green); margin-bottom:9px; }
   #hud p { margin:0; font-size:12.5px; color:var(--dim); line-height:1.5; }
   #stat { font-family:var(--mono); font-size:11px; color:var(--dim); margin-top:10px; }
   #stat b { color:var(--text); font-variant-numeric:tabular-nums; }
-  .row { display:flex; align-items:center; gap:9px; margin-top:12px; font-size:12px; color:var(--dim); }
-  input[type=range] { flex:1; accent-color:var(--green); }
-  #result { bottom:16px; left:16px; right:16px; margin:0 auto; max-width:760px; padding:12px;
-    display:none; }
+  #result { bottom:16px; left:16px; right:16px; margin:0 auto; max-width:760px; padding:12px; display:none; }
   #result.on { display:block; }
-  #result .head { display:flex; align-items:center; gap:10px; font-family:var(--mono); font-size:11px;
-    letter-spacing:.06em; color:var(--dim); margin-bottom:10px; }
-  .badge { padding:3px 8px; border-radius:999px; font-size:10px; letter-spacing:.08em; text-transform:uppercase;
-    border:1px solid; }
+  #result .head { display:flex; align-items:center; gap:10px; font-family:var(--mono); font-size:11px; letter-spacing:.06em; color:var(--dim); margin-bottom:10px; }
+  .badge { padding:3px 8px; border-radius:999px; font-size:10px; letter-spacing:.08em; text-transform:uppercase; border:1px solid; }
   .badge.ok { color:var(--green); border-color:color-mix(in srgb,var(--green) 55%,transparent); }
   .badge.no { color:var(--clay); border-color:color-mix(in srgb,var(--clay) 55%,transparent); }
   .imgs { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
   .imgs figure { margin:0; }
   .imgs img { width:100%; border-radius:8px; border:1px solid var(--line); display:block; background:#000; }
-  .imgs figcaption { font-family:var(--mono); font-size:10px; letter-spacing:.1em; text-transform:uppercase;
-    color:var(--dim); margin-top:6px; }
-  .scores { display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:10px; font-family:var(--mono);
-    font-size:11px; color:var(--dim); }
+  .imgs figcaption { font-family:var(--mono); font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:var(--dim); margin-top:6px; }
+  .scores { display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:10px; font-family:var(--mono); font-size:11px; color:var(--dim); }
   .scores b { color:var(--text); font-variant-numeric:tabular-nums; }
-  #drop { position:fixed; inset:0; display:none; align-items:center; justify-content:center;
-    background:rgba(10,12,8,.6); font-family:var(--mono); font-size:14px; color:var(--green);
-    border:2px dashed var(--green); z-index:5; }
+  #drop { position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:rgba(10,12,8,.6); font-family:var(--mono); font-size:14px; color:var(--green); border:2px dashed var(--green); z-index:5; }
   #drop.on { display:flex; }
-  #err { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); font-family:var(--mono);
-    font-size:13px; color:var(--clay); text-align:center; display:none; }
+  #err { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); font-family:var(--mono); font-size:13px; color:var(--clay); text-align:center; display:none; max-width:80%; }
 </style>
 </head>
 <body>
@@ -64,7 +51,6 @@
   <h1 id="title">Loading…</h1>
   <p>Drag to orbit · scroll to zoom · drop a <code>scene.ply</code> to load your own.</p>
   <div id="stat"></div>
-  <div class="row"><span>points</span><input id="size" type="range" min="0.5" max="6" step="0.1" value="2"></div>
 </div>
 
 <div id="result" class="panel">
@@ -81,167 +67,250 @@
 
 <script>
 "use strict";
-// EMBEDDED is injected for a self-contained preview build; null in the repo (loads via drop / ?scene=).
 const EMBEDDED = window.__PARSE_EMBEDDED__ || null;
 const C0 = 0.28209479177387814;
+const clamp01 = x => x < 0 ? 0 : x > 1 ? 1 : x;
 
-// ---- tiny mat4 (column-major) ------------------------------------------------
+// ---- mat4 (column-major) -----------------------------------------------------
 const M = {
-  persp(fovy, asp, n, f) { const t = 1/Math.tan(fovy/2), d = n-f;
+  persp(fovy, asp, n, f){ const t = 1/Math.tan(fovy/2), d = n-f;
     return [t/asp,0,0,0, 0,t,0,0, 0,0,(f+n)/d,-1, 0,0,2*f*n/d,0]; },
   mul(a,b){ const o=new Array(16); for(let c=0;c<4;c++)for(let r=0;r<4;r++){let s=0;
     for(let k=0;k<4;k++)s+=a[k*4+r]*b[c*4+k]; o[c*4+r]=s;} return o; },
   look(e,t,u){ const z=norm(sub(e,t)), x=norm(cross(u,z)), y=cross(z,x);
-    return [x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0,
-            -dot(x,e),-dot(y,e),-dot(z,e),1]; },
+    return [x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0, -dot(x,e),-dot(y,e),-dot(z,e),1]; },
 };
 const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const norm=a=>{const l=Math.hypot(a[0],a[1],a[2])||1;return[a[0]/l,a[1]/l,a[2]/l];};
+const FLIPY = [1,0,0,0, 0,-1,0,0, 0,0,1,0, 0,0,0,1];   // recon output is COLMAP y-down
 
-// ---- WebGL setup -------------------------------------------------------------
+// float32 -> float16 bits, and pack two halfs into a uint32
+const toHalf = (()=>{ const f=new Float32Array(1), i=new Int32Array(f.buffer);
+  return v=>{ f[0]=v; const x=i[0]; let b=(x>>16)&0x8000, m=(x>>12)&0x07ff; const e=(x>>23)&0xff;
+    if(e<103) return b; if(e>142){ b|=0x7c00; b|=((e==255)?0:1)&&(x&0x007fffff); return b; }
+    if(e<113){ m|=0x0800; return b+((m>>(114-e))+((m>>(113-e))&1)); }
+    b|=((e-112)<<10)|(m>>1); return b+(m&1); }; })();
+const packHalf2 = (a,b)=>((toHalf(a) | (toHalf(b)<<16))>>>0);
+
+// ---- WebGL2 setup ------------------------------------------------------------
 const cvs = document.getElementById("gl");
-const gl = cvs.getContext("webgl", { antialias:true, alpha:false });
-if (!gl) { showErr("WebGL is not available in this browser."); }
+// alpha:true is REQUIRED — the ONE_MINUS_DST_ALPHA blend accumulates into the framebuffer's alpha.
+const gl = cvs.getContext("webgl2", { antialias:false, alpha:true, premultipliedAlpha:true });
+if (!gl) showErr("WebGL2 is not available in this browser.");
 
-const VS = `
-attribute vec3 aPos; attribute vec3 aCol;
-uniform mat4 uMVP; uniform mat4 uMV; uniform float uSize;
-varying vec3 vCol;
-void main(){ vCol=aCol; vec4 mv=uMV*vec4(aPos,1.0); gl_Position=uMVP*vec4(aPos,1.0);
-  gl_PointSize = clamp(uSize * 120.0 / -mv.z, 1.0, 24.0); }`;
-const FS = `
-precision mediump float; varying vec3 vCol;
-void main(){ vec2 d=gl_PointCoord-vec2(0.5); if(dot(d,d)>0.25) discard;
-  gl_FragColor=vec4(vCol,1.0); }`;
+const VS = `#version 300 es
+precision highp float; precision highp int;
+uniform highp usampler2D u_texture;
+uniform mat4 projection, view;
+uniform vec2 focal, viewport;
+in vec2 position; in int index;
+out vec4 vColor; out vec2 vPosition;
+void main(){
+  uvec4 cen = texelFetch(u_texture, ivec2((uint(index) & 0x3ffu) << 1, uint(index) >> 10), 0);
+  vec4 cam = view * vec4(uintBitsToFloat(cen.xyz), 1);
+  vec4 pos2d = projection * cam;
+  float clip = 1.2 * pos2d.w;
+  if (pos2d.z < -clip || pos2d.x < -clip || pos2d.x > clip || pos2d.y < -clip || pos2d.y > clip) {
+    gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
+  uvec4 cov = texelFetch(u_texture, ivec2(((uint(index) & 0x3ffu) << 1) | 1u, uint(index) >> 10), 0);
+  vec2 u1 = unpackHalf2x16(cov.x), u2 = unpackHalf2x16(cov.y), u3 = unpackHalf2x16(cov.z);
+  mat3 Vrk = mat3(u1.x, u1.y, u2.x, u1.y, u2.y, u3.x, u2.x, u3.x, u3.y);
+  mat3 J = mat3(
+    focal.x / cam.z, 0., -(focal.x * cam.x) / (cam.z * cam.z),
+    0., -focal.y / cam.z, (focal.y * cam.y) / (cam.z * cam.z),
+    0., 0., 0.);
+  mat3 T = transpose(mat3(view)) * J;
+  mat3 cov2d = transpose(T) * Vrk * T;
+  cov2d[0][0] += 0.3; cov2d[1][1] += 0.3;                 // low-pass: anti-alias + min splat size
+  float mid = (cov2d[0][0] + cov2d[1][1]) / 2.0;
+  float radius = length(vec2((cov2d[0][0] - cov2d[1][1]) / 2.0, cov2d[0][1]));
+  float lambda1 = mid + radius, lambda2 = mid - radius;
+  if (lambda2 < 0.0 || lambda1 > 25.0 * lambda2) {        // cull degenerate + needle splats
+    gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
+  vec2 diag = normalize(vec2(cov2d[0][1], lambda1 - cov2d[0][0]));
+  vec2 majorAxis = min(sqrt(2.0 * lambda1), 160.0) * diag;
+  vec2 minorAxis = min(sqrt(2.0 * lambda2), 160.0) * vec2(diag.y, -diag.x);
+  vColor = clamp(pos2d.z/pos2d.w+1.0, 0.0, 1.0) *
+    vec4((cov.w) & 0xffu, (cov.w >> 8) & 0xffu, (cov.w >> 16) & 0xffu, (cov.w >> 24) & 0xffu) / 255.0;
+  vPosition = position;
+  vec2 vCenter = vec2(pos2d) / pos2d.w;
+  gl_Position = vec4(vCenter + position.x*majorAxis/viewport + position.y*minorAxis/viewport, 0.0, 1.0);
+}`;
+const FS = `#version 300 es
+precision highp float;
+in vec4 vColor; in vec2 vPosition; out vec4 fragColor;
+void main(){
+  float A = -dot(vPosition, vPosition);
+  if (A < -4.0) discard;
+  float B = exp(A) * vColor.a;
+  fragColor = vec4(B * vColor.rgb, B);
+}`;
 
-function compile(type,src){ const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s);
-  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(s); return s; }
-let prog, aPos, aCol, uMVP, uMV, uSize, posBuf, colBuf, count=0;
+let prog, uProj, uView, uFocal, uViewport, tex, quadBuf, idxBuf, count=0;
+let f_positions=null, depthIndex=null;
+function compile(t,s){ const sh=gl.createShader(t); gl.shaderSource(sh,s); gl.compileShader(sh);
+  if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(sh); return sh; }
 if (gl) {
   prog=gl.createProgram(); gl.attachShader(prog,compile(gl.VERTEX_SHADER,VS));
   gl.attachShader(prog,compile(gl.FRAGMENT_SHADER,FS)); gl.linkProgram(prog); gl.useProgram(prog);
-  aPos=gl.getAttribLocation(prog,"aPos"); aCol=gl.getAttribLocation(prog,"aCol");
-  uMVP=gl.getUniformLocation(prog,"uMVP"); uMV=gl.getUniformLocation(prog,"uMV");
-  uSize=gl.getUniformLocation(prog,"uSize");
-  posBuf=gl.createBuffer(); colBuf=gl.createBuffer();
-  gl.enable(gl.DEPTH_TEST); gl.clearColor(0.067,0.078,0.063,1);
+  uProj=gl.getUniformLocation(prog,"projection"); uView=gl.getUniformLocation(prog,"view");
+  uFocal=gl.getUniformLocation(prog,"focal"); uViewport=gl.getUniformLocation(prog,"viewport");
+  // fullscreen-ish quad in the local gaussian frame ([-2,2], triangle strip)
+  quadBuf=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,quadBuf);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-2,-2, 2,-2, -2,2, 2,2]),gl.STATIC_DRAW);
+  const aPos=gl.getAttribLocation(prog,"position");
+  gl.enableVertexAttribArray(aPos); gl.vertexAttribPointer(aPos,2,gl.FLOAT,false,0,0);
+  idxBuf=gl.createBuffer();
+  const aIdx=gl.getAttribLocation(prog,"index");
+  gl.bindBuffer(gl.ARRAY_BUFFER,idxBuf); gl.enableVertexAttribArray(aIdx);
+  gl.vertexAttribIPointer(aIdx,1,gl.INT,0,0); gl.vertexAttribDivisor(aIdx,1);
+  tex=gl.createTexture();
+  gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND);
+  gl.blendFuncSeparate(gl.ONE_MINUS_DST_ALPHA, gl.ONE, gl.ONE_MINUS_DST_ALPHA, gl.ONE);
+  gl.blendEquationSeparate(gl.FUNC_ADD, gl.FUNC_ADD);
+  gl.clearColor(0,0,0,0);   // transparent start; the page background shows through, splats accumulate
 }
 
-// ---- camera (orbit) ----------------------------------------------------------
-let target=[0,0,0], theta=0.9, phi=0.5, dist=4, sizeScale=2;
+// ---- build splat texture from per-splat attributes ---------------------------
+function rotMat(qw,qx,qy,qz){ const n=Math.hypot(qw,qx,qy,qz)||1; qw/=n;qx/=n;qy/=n;qz/=n;
+  return [1-2*(qy*qy+qz*qz),2*(qx*qy-qw*qz),2*(qx*qz+qw*qy),
+          2*(qx*qy+qw*qz),1-2*(qx*qx+qz*qz),2*(qy*qz-qw*qx),
+          2*(qx*qz-qw*qy),2*(qy*qz+qw*qx),1-2*(qx*qx+qy*qy)]; }
+function buildSplats(n,pos,scale,quat,col,k){
+  count=n; f_positions=pos;
+  const K = k||1;  // variance boost to fill gaps in a downsampled cloud (1 = native/full density)
+  const W=2048, H=Math.ceil(n/1024);
+  const data=new Uint32Array(W*H*4), dataC=new Uint8Array(data.buffer);
+  for(let i=0;i<n;i++){
+    data[8*i+0]=fbits(pos[3*i]); data[8*i+1]=fbits(pos[3*i+1]); data[8*i+2]=fbits(pos[3*i+2]);
+    const R=rotMat(quat[4*i],quat[4*i+1],quat[4*i+2],quat[4*i+3]);
+    const sx=scale[3*i]*scale[3*i], sy=scale[3*i+1]*scale[3*i+1], sz=scale[3*i+2]*scale[3*i+2];
+    // Sigma = R diag(s^2) R^T (upper triangle), ×4 to match the shader's 3σ quad extent
+    const s00=R[0]*R[0]*sx+R[1]*R[1]*sy+R[2]*R[2]*sz;
+    const s01=R[0]*R[3]*sx+R[1]*R[4]*sy+R[2]*R[5]*sz;
+    const s02=R[0]*R[6]*sx+R[1]*R[7]*sy+R[2]*R[8]*sz;
+    const s11=R[3]*R[3]*sx+R[4]*R[4]*sy+R[5]*R[5]*sz;
+    const s12=R[3]*R[6]*sx+R[4]*R[7]*sy+R[5]*R[8]*sz;
+    const s22=R[6]*R[6]*sx+R[7]*R[7]*sy+R[8]*R[8]*sz;
+    data[8*i+4]=packHalf2(K*s00,K*s01); data[8*i+5]=packHalf2(K*s02,K*s11); data[8*i+6]=packHalf2(K*s12,K*s22);
+    dataC[4*(8*i+7)+0]=col[4*i]; dataC[4*(8*i+7)+1]=col[4*i+1]; dataC[4*(8*i+7)+2]=col[4*i+2]; dataC[4*(8*i+7)+3]=col[4*i+3];
+  }
+  gl.bindTexture(gl.TEXTURE_2D,tex);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32UI,W,H,0,gl.RGBA_INTEGER,gl.UNSIGNED_INT,data);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  depthIndex=new Uint32Array(n);
+  // auto-frame
+  let lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];
+  for(let i=0;i<n;i++)for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],pos[3*i+k]);hi[k]=Math.max(hi[k],pos[3*i+k]);}
+  target=[(lo[0]+hi[0])/2,-(lo[1]+hi[1])/2,(lo[2]+hi[2])/2];        // note FLIPY on y for framing
+  dist=Math.hypot(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2])*0.32; phi=0.72; theta=1.62; dirty=true;
+  document.getElementById("stat").innerHTML=`<b>${n.toLocaleString()}</b> splats`;
+  resize();
+}
+const fbits=(()=>{const f=new Float32Array(1),u=new Uint32Array(f.buffer);return v=>{f[0]=v;return u[0];};})();
+
+// ---- camera + sort + draw ----------------------------------------------------
+let target=[0,0,0], theta=2.2, phi=0.3, dist=4, dirty=true;
 function eye(){ return [ target[0]+dist*Math.cos(phi)*Math.cos(theta),
                          target[1]+dist*Math.sin(phi),
                          target[2]+dist*Math.cos(phi)*Math.sin(theta) ]; }
+function sortSplats(viewProj){
+  if(!count) return;
+  let maxD=-Infinity,minD=Infinity; const sz=new Int32Array(count);
+  for(let i=0;i<count;i++){ const d=((viewProj[2]*f_positions[3*i]+viewProj[6]*f_positions[3*i+1]+viewProj[10]*f_positions[3*i+2])*4096)|0;
+    sz[i]=d; if(d>maxD)maxD=d; if(d<minD)minD=d; }
+  const inv=(65535)/((maxD-minD)||1); const cnt=new Uint32Array(65536);
+  for(let i=0;i<count;i++){ sz[i]=((sz[i]-minD)*inv)|0; cnt[sz[i]]++; }
+  const st=new Uint32Array(65536); for(let i=1;i<65536;i++) st[i]=st[i-1]+cnt[i-1];
+  for(let i=0;i<count;i++) depthIndex[st[sz[i]]++]=i;
+  gl.bindBuffer(gl.ARRAY_BUFFER,idxBuf); gl.bufferData(gl.ARRAY_BUFFER,depthIndex,gl.DYNAMIC_DRAW);
+}
 function draw(){
   if(!gl||!count) return;
-  const w=cvs.width, h=cvs.height; gl.viewport(0,0,w,h);
-  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-  const mv=M.look(eye(),target,[0,1,0]);
-  const mvp=M.mul(M.persp(1.0, w/h, 0.01, 1000), mv);
-  gl.uniformMatrix4fv(uMVP,false,new Float32Array(mvp));
-  gl.uniformMatrix4fv(uMV,false,new Float32Array(mv));
-  gl.uniform1f(uSize,sizeScale);
-  gl.bindBuffer(gl.ARRAY_BUFFER,posBuf); gl.enableVertexAttribArray(aPos); gl.vertexAttribPointer(aPos,3,gl.FLOAT,false,0,0);
-  gl.bindBuffer(gl.ARRAY_BUFFER,colBuf); gl.enableVertexAttribArray(aCol); gl.vertexAttribPointer(aCol,3,gl.FLOAT,false,0,0);
-  gl.drawArrays(gl.POINTS,0,count);
+  const w=cvs.width,h=cvs.height; gl.viewport(0,0,w,h); gl.clear(gl.COLOR_BUFFER_BIT);
+  const view=M.mul(M.look(eye(),target,[0,1,0]),FLIPY);
+  const proj=M.persp(1.0, w/h, 0.2, 500);
+  const vp=M.mul(proj,view);
+  if(dirty){ sortSplats(vp); dirty=false; }
+  gl.useProgram(prog);
+  gl.uniformMatrix4fv(uProj,false,new Float32Array(proj));
+  gl.uniformMatrix4fv(uView,false,new Float32Array(view));
+  const fy=0.5*h/Math.tan(0.5); gl.uniform2f(uFocal,fy,fy); gl.uniform2f(uViewport,w,h);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,tex);
+  gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,count);
 }
-function resize(){ const d=window.devicePixelRatio||1; cvs.width=innerWidth*d; cvs.height=innerHeight*d; draw(); }
+function resize(){ const d=Math.min(window.devicePixelRatio||1,2); cvs.width=Math.floor(innerWidth*d); cvs.height=Math.floor(innerHeight*d); dirty=true; draw(); }
 addEventListener("resize",resize);
 
-// ---- upload a decoded cloud --------------------------------------------------
-function setCloud(pos,col){
-  count=pos.length/3;
-  gl.bindBuffer(gl.ARRAY_BUFFER,posBuf); gl.bufferData(gl.ARRAY_BUFFER,pos,gl.STATIC_DRAW);
-  gl.bindBuffer(gl.ARRAY_BUFFER,colBuf); gl.bufferData(gl.ARRAY_BUFFER,col,gl.STATIC_DRAW);
-  // auto-frame: centre on centroid, distance from bbox diagonal
-  let lo=[1e9,1e9,1e9], hi=[-1e9,-1e9,-1e9];
-  for(let i=0;i<pos.length;i+=3) for(let k=0;k<3;k++){ lo[k]=Math.min(lo[k],pos[i+k]); hi[k]=Math.max(hi[k],pos[i+k]); }
-  target=[(lo[0]+hi[0])/2,(lo[1]+hi[1])/2,(lo[2]+hi[2])/2];
-  dist=Math.hypot(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2])*0.6; phi=0.35; theta=0.9;
-  document.getElementById("stat").innerHTML=`<b>${count.toLocaleString()}</b> points`;
-  resize();
-}
-
-// ---- 3DGS .ply parser (binary little-endian) ---------------------------------
+// ---- 3DGS .ply parser -> per-splat attribute arrays --------------------------
+function sigmoid(x){ return 1/(1+Math.exp(-x)); }
 function parsePly(buf){
   const bytes=new Uint8Array(buf); let hdr="",i=0;
   while(i<bytes.length){ hdr+=String.fromCharCode(bytes[i++]); if(hdr.endsWith("end_header\n")) break; }
-  const lines=hdr.split("\n");
   if(!/binary_little_endian/.test(hdr)) throw "only binary_little_endian PLY is supported";
   let n=0; const props=[];
-  for(const l of lines){ const p=l.trim().split(/\s+/);
-    if(p[0]==="element"&&p[1]==="vertex") n=+p[2];
-    else if(p[0]==="property") props.push(p[2]); }
+  for(const l of hdr.split("\n")){ const p=l.trim().split(/\s+/);
+    if(p[0]==="element"&&p[1]==="vertex") n=+p[2]; else if(p[0]==="property") props.push(p[2]); }
   const stride=props.length*4, idx={}; props.forEach((p,k)=>idx[p]=k*4);
-  const dv=new DataView(buf,i); const step=Math.max(1,Math.floor(n/400000)); // cap ~400k
-  const keep=Math.ceil(n/step);
-  const pos=new Float32Array(keep*3), col=new Float32Array(keep*3); let m=0;
-  const gx=idx.x,gy=idx.y,gz=idx.z,fd0=idx.f_dc_0,fd1=idx.f_dc_1,fd2=idx.f_dc_2,op=idx.opacity;
+  const dv=new DataView(buf,i), step=Math.max(1,Math.floor(n/300000)), keep=Math.ceil(n/step);
+  const k = step<=1 ? 1 : Math.min(1+(step-1)*0.5, 2.6);   // boost size when downsampled
+  const pos=new Float32Array(keep*3), scale=new Float32Array(keep*3), quat=new Float32Array(keep*4), col=new Uint8Array(keep*4);
+  const g=(b,k)=>dv.getFloat32(b+idx[k],true); let m=0;
   for(let v=0;v<n;v+=step){ const b=v*stride;
-    if(op!==undefined){ const o=1/(1+Math.exp(-dv.getFloat32(b+op,true))); if(o<0.15) continue; }
-    pos[m*3]=dv.getFloat32(b+gx,true); pos[m*3+1]=-dv.getFloat32(b+gy,true); pos[m*3+2]=dv.getFloat32(b+gz,true); // flip Y (COLMAP y-down)
-    const cr=fd0!==undefined?0.5+C0*dv.getFloat32(b+fd0,true):0.7;
-    const cg=fd1!==undefined?0.5+C0*dv.getFloat32(b+fd1,true):0.7;
-    const cb=fd2!==undefined?0.5+C0*dv.getFloat32(b+fd2,true):0.7;
-    col[m*3]=clamp01(cr); col[m*3+1]=clamp01(cg); col[m*3+2]=clamp01(cb); m++; }
-  return { pos:pos.subarray(0,m*3), col:col.subarray(0,m*3) };
+    if(idx.opacity!==undefined){ if(sigmoid(g(b,"opacity"))<0.15) continue; }
+    pos[m*3]=g(b,"x"); pos[m*3+1]=g(b,"y"); pos[m*3+2]=g(b,"z");
+    scale[m*3]=Math.exp(g(b,"scale_0")); scale[m*3+1]=Math.exp(g(b,"scale_1")); scale[m*3+2]=Math.exp(g(b,"scale_2"));
+    quat[m*4]=g(b,"rot_0"); quat[m*4+1]=g(b,"rot_1"); quat[m*4+2]=g(b,"rot_2"); quat[m*4+3]=g(b,"rot_3");
+    col[m*4]=clamp01(0.5+C0*g(b,"f_dc_0"))*255; col[m*4+1]=clamp01(0.5+C0*g(b,"f_dc_1"))*255;
+    col[m*4+2]=clamp01(0.5+C0*g(b,"f_dc_2"))*255; col[m*4+3]=(idx.opacity!==undefined?sigmoid(g(b,"opacity")):1)*255; m++; }
+  return {n:m, k, pos:pos.subarray(0,m*3), scale:scale.subarray(0,m*3), quat:quat.subarray(0,m*4), col:col.subarray(0,m*4)};
 }
-const clamp01=x=>x<0?0:x>1?1:x;
+// decode the .splat 32-byte format (pos3 f32, scale3 f32, rgba4 u8, quat4 u8) — embedded preview
+function decodeSplat(buf){
+  const n=buf.byteLength/32, f=new Float32Array(buf), u=new Uint8Array(buf);
+  const pos=new Float32Array(n*3), scale=new Float32Array(n*3), quat=new Float32Array(n*4), col=new Uint8Array(n*4);
+  for(let i=0;i<n;i++){ const bf=8*i, bu=32*i;
+    pos[i*3]=f[bf]; pos[i*3+1]=f[bf+1]; pos[i*3+2]=f[bf+2];
+    scale[i*3]=f[bf+3]; scale[i*3+1]=f[bf+4]; scale[i*3+2]=f[bf+5];
+    col[i*4]=u[bu+24]; col[i*4+1]=u[bu+25]; col[i*4+2]=u[bu+26]; col[i*4+3]=u[bu+27];
+    quat[i*4]=(u[bu+28]-128)/128; quat[i*4+1]=(u[bu+29]-128)/128; quat[i*4+2]=(u[bu+30]-128)/128; quat[i*4+3]=(u[bu+31]-128)/128; }
+  return {n,pos,scale,quat,col};
+}
 
-// ---- result panel ------------------------------------------------------------
-function showResult(r){
-  if(!r) return;
-  const el=document.getElementById("result"); el.classList.add("on");
+// ---- UI: result, drop, orbit -------------------------------------------------
+function showResult(r){ if(!r) return; document.getElementById("result").classList.add("on");
   document.getElementById("rid").textContent=r.scene_id?("scene "+r.scene_id):"";
   if(r.before) document.getElementById("beforeImg").src=r.before;
   if(r.after) document.getElementById("afterImg").src=r.after;
-  const a=(r.arrangements&&r.arrangements[0])||r; // accept full schema or a flat preview
-  const v=document.getElementById("valid");
-  if(a.physically_valid!==undefined){ v.textContent=a.physically_valid?"physically valid":"invalid";
-    v.className="badge "+(a.physically_valid?"ok":"no"); }
-  if(a.scores){ document.getElementById("scores").innerHTML=
-    Object.entries(a.scores).map(([k,x])=>`${k} <b>${(+x).toFixed(2)}</b>`).join(""); }
-}
-
-// ---- inputs: drop / query / embedded ----------------------------------------
-function loadArrayBuffer(buf){ try{ const c=parsePly(buf); setCloud(c.pos,c.col);
+  const a=(r.arrangements&&r.arrangements[0])||r; const v=document.getElementById("valid");
+  if(a.physically_valid!==undefined){ v.textContent=a.physically_valid?"physically valid":"invalid"; v.className="badge "+(a.physically_valid?"ok":"no"); }
+  if(a.scores) document.getElementById("scores").innerHTML=Object.entries(a.scores).map(([k,x])=>`${k} <b>${(+x).toFixed(2)}</b>`).join(""); }
+function loadBuf(buf){ try{ const c=parsePly(buf); buildSplats(c.n,c.pos,c.scale,c.quat,c.col,c.k);
   document.getElementById("title").textContent="Digital twin"; }catch(e){ showErr(String(e)); } }
 function showErr(m){ const e=document.getElementById("err"); e.textContent=m; e.style.display="block"; }
 
 const drop=document.getElementById("drop");
 addEventListener("dragover",e=>{e.preventDefault();drop.classList.add("on");});
 addEventListener("dragleave",e=>{ if(e.relatedTarget===null) drop.classList.remove("on"); });
-addEventListener("drop",e=>{ e.preventDefault(); drop.classList.remove("on");
-  const f=e.dataTransfer.files[0]; if(f){ f.arrayBuffer().then(loadArrayBuffer); } });
+addEventListener("drop",e=>{ e.preventDefault(); drop.classList.remove("on"); const f=e.dataTransfer.files[0]; if(f) f.arrayBuffer().then(loadBuf); });
 
-// pointer orbit
 let dragging=false,lx=0,ly=0;
 cvs.addEventListener("pointerdown",e=>{dragging=true;lx=e.clientX;ly=e.clientY;cvs.classList.add("drag");cvs.setPointerCapture(e.pointerId);});
-cvs.addEventListener("pointermove",e=>{ if(!dragging)return; theta-=(e.clientX-lx)*0.006; phi=Math.max(-1.4,Math.min(1.4,phi+(e.clientY-ly)*0.006)); lx=e.clientX;ly=e.clientY; draw(); });
+cvs.addEventListener("pointermove",e=>{ if(!dragging)return; theta-=(e.clientX-lx)*0.006; phi=Math.max(-1.5,Math.min(1.5,phi+(e.clientY-ly)*0.006)); lx=e.clientX;ly=e.clientY; dirty=true; });
 cvs.addEventListener("pointerup",()=>{dragging=false;cvs.classList.remove("drag");});
-cvs.addEventListener("wheel",e=>{e.preventDefault(); dist*=Math.exp(e.deltaY*0.001); draw();},{passive:false});
-document.getElementById("size").addEventListener("input",e=>{sizeScale=+e.target.value; draw();});
+cvs.addEventListener("wheel",e=>{e.preventDefault(); dist*=Math.exp(e.deltaY*0.001); dirty=true;},{passive:false});
 
-// boot
 function boot(){
   resize();
-  if(EMBEDDED){
-    const raw=Uint8Array.from(atob(EMBEDDED.points),c=>c.charCodeAt(0));
-    const f=new Float32Array(raw.buffer); const nn=f.length/6;
-    const pos=new Float32Array(nn*3), col=new Float32Array(nn*3);
-    for(let k=0;k<nn;k++){ pos[k*3]=f[k*6]; pos[k*3+1]=f[k*6+1]; pos[k*3+2]=f[k*6+2];
-      col[k*3]=f[k*6+3]; col[k*3+1]=f[k*6+4]; col[k*3+2]=f[k*6+5]; }
-    setCloud(pos,col); document.getElementById("title").textContent=EMBEDDED.title||"Digital twin";
-    showResult(EMBEDDED.result);
-  } else {
-    const q=new URLSearchParams(location.search).get("scene");
-    if(q){ fetch(q).then(r=>r.arrayBuffer()).then(loadArrayBuffer).catch(e=>showErr(String(e)));
-      document.getElementById("title").textContent="Loading scene…"; }
-    else { document.getElementById("title").textContent="Drop a scene.ply";
-      document.getElementById("stat").textContent="no scene loaded"; }
-  }
+  if(EMBEDDED){ const raw=Uint8Array.from(atob(EMBEDDED.points),c=>c.charCodeAt(0));
+    const c=decodeSplat(raw.buffer); buildSplats(c.n,c.pos,c.scale,c.quat,c.col, EMBEDDED.k||2.6);
+    document.getElementById("title").textContent=EMBEDDED.title||"Digital twin"; showResult(EMBEDDED.result); }
+  else { const q=new URLSearchParams(location.search).get("scene");
+    if(q){ document.getElementById("title").textContent="Loading scene…"; fetch(q).then(r=>r.arrayBuffer()).then(loadBuf).catch(e=>showErr(String(e))); }
+    else { document.getElementById("title").textContent="Drop a scene.ply"; document.getElementById("stat").textContent="no scene loaded"; } }
   requestAnimationFrame(function loop(){ draw(); requestAnimationFrame(loop); });
 }
 if (gl) boot();
