@@ -9,21 +9,29 @@
 /* Begin PBXBuildFile section */
 		05834799342C62DF1CA020F1 /* VideoPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB13BE5082B10E5A4E897624 /* VideoPicker.swift */; };
 		1AF3E5734AA821B74E712C2C /* CaptureViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EA5D5F5F5824DC1474DA7C4 /* CaptureViewModel.swift */; };
+		20FBD65BF46AF1C636D08E5B /* GuidedCaptureController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F99CABA90CA8F53BF5A5EBD /* GuidedCaptureController.swift */; };
+		399BA2DE026DBE7546D83CC0 /* GuidedCaptureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5FC98FB80797FF915F7B736 /* GuidedCaptureView.swift */; };
 		47E714D0DC457B682853D854 /* GatewayClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1D431B05A47244E3C1FA4D5 /* GatewayClient.swift */; };
 		5491FB0030F86F83AC2BD60D /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41DA8BD5C9A98C3617BC28DC /* ContentView.swift */; };
 		9BE9F32298F2481D4FE42771 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08F6B331E7D3A030FB4570C7 /* Models.swift */; };
+		B09E779EA9D2D3164CF91DDD /* CoverageModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AC108166199295F91F4E315 /* CoverageModel.swift */; };
+		B47EBBE25CA5D50BF355CCE9 /* ARFrameRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6D5E997CAB63A7F8A07790B /* ARFrameRecorder.swift */; };
 		E05958FA622614C313323343 /* PARSEApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3FE98221B7D7F6BF57A681A /* PARSEApp.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		08F6B331E7D3A030FB4570C7 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		0EF35A7C0F92C500E7523A71 /* PARSE.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = PARSE.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1AC108166199295F91F4E315 /* CoverageModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoverageModel.swift; sourceTree = "<group>"; };
 		41DA8BD5C9A98C3617BC28DC /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		4EA5D5F5F5824DC1474DA7C4 /* CaptureViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureViewModel.swift; sourceTree = "<group>"; };
+		7F99CABA90CA8F53BF5A5EBD /* GuidedCaptureController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuidedCaptureController.swift; sourceTree = "<group>"; };
+		A6D5E997CAB63A7F8A07790B /* ARFrameRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ARFrameRecorder.swift; sourceTree = "<group>"; };
 		B2B59BD814AEAA2AD049E91E /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		BB13BE5082B10E5A4E897624 /* VideoPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoPicker.swift; sourceTree = "<group>"; };
 		D3FE98221B7D7F6BF57A681A /* PARSEApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PARSEApp.swift; sourceTree = "<group>"; };
 		E1D431B05A47244E3C1FA4D5 /* GatewayClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GatewayClient.swift; sourceTree = "<group>"; };
+		E5FC98FB80797FF915F7B736 /* GuidedCaptureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuidedCaptureView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -45,8 +53,20 @@
 				08F6B331E7D3A030FB4570C7 /* Models.swift */,
 				D3FE98221B7D7F6BF57A681A /* PARSEApp.swift */,
 				BB13BE5082B10E5A4E897624 /* VideoPicker.swift */,
+				26B820E0491713DC599B808B /* Capture */,
 			);
 			path = PARSE;
+			sourceTree = "<group>";
+		};
+		26B820E0491713DC599B808B /* Capture */ = {
+			isa = PBXGroup;
+			children = (
+				A6D5E997CAB63A7F8A07790B /* ARFrameRecorder.swift */,
+				1AC108166199295F91F4E315 /* CoverageModel.swift */,
+				7F99CABA90CA8F53BF5A5EBD /* GuidedCaptureController.swift */,
+				E5FC98FB80797FF915F7B736 /* GuidedCaptureView.swift */,
+			);
+			path = Capture;
 			sourceTree = "<group>";
 		};
 		BB028419D0CED8801C0F8FFE = {
@@ -112,9 +132,13 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B47EBBE25CA5D50BF355CCE9 /* ARFrameRecorder.swift in Sources */,
 				1AF3E5734AA821B74E712C2C /* CaptureViewModel.swift in Sources */,
 				5491FB0030F86F83AC2BD60D /* ContentView.swift in Sources */,
+				B09E779EA9D2D3164CF91DDD /* CoverageModel.swift in Sources */,
 				47E714D0DC457B682853D854 /* GatewayClient.swift in Sources */,
+				20FBD65BF46AF1C636D08E5B /* GuidedCaptureController.swift in Sources */,
+				399BA2DE026DBE7546D83CC0 /* GuidedCaptureView.swift in Sources */,
 				9BE9F32298F2481D4FE42771 /* Models.swift in Sources */,
 				E05958FA622614C313323343 /* PARSEApp.swift in Sources */,
 				05834799342C62DF1CA020F1 /* VideoPicker.swift in Sources */,
