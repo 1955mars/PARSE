@@ -134,6 +134,25 @@ TEST(Orchestrator, NormalizeScaleRunsEndToEnd) {
     ASSERT_GT(readAll(r.value()).size(), 100u);
 }
 
+// The support model (findSupportTop + slab) must keep the object resting on its support: the best
+// candidate is physically valid after the move. Guards against the "dropped from the scene top" bug.
+TEST(Orchestrator, RearrangeBestCandidateIsValid) {
+    PipelineRequest req;
+    req.ply_path = sample("scene.ply");
+    req.cameras_json_path = sample("cameras.json");
+    req.target_label = "mug";
+    req.out_png = tmp("valid.png");
+    req.prompt = "move the mug to the other side of the table";
+    req.result_json_path = tmp("valid_result.json");
+
+    Orchestrator orch;
+    auto r = orch.runRearrange(req, {});
+    ASSERT_TRUE(bool(r)) << (r ? "" : r.error().message);
+    std::ifstream jf(req.result_json_path);
+    std::string js{std::istreambuf_iterator<char>(jf), std::istreambuf_iterator<char>()};
+    EXPECT_NE(js.find("\"physically_valid\":true"), std::string::npos);
+}
+
 TEST(Orchestrator, RearrangeDeterministicResult) {
     auto run = [](const char* out, const char* res) {
         PipelineRequest req;
