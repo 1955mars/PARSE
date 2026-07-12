@@ -59,6 +59,31 @@ const ObjectCluster* background(const ObjectSet& os) {
 // and runRearrange (prompt-driven relocation), which differ only in what they do with this scene.
 struct BuiltScene { SceneGraph scene; std::vector<Camera> cameras; };
 
+// COLMAP's world scale is arbitrary, but the engine assumes SI metres (voxel sizes, gravity). Rescale
+// the scene (splats + cameras) to a plausible canonical span so mesh/physics/render run at sane units;
+// return the applied factor (metres per original unit) to record on the SceneGraph. Estimated — a real
+// metric source (ARKit/LiDAR) would replace this later.
+float normalizeScale(IngestResult& in) {
+    auto& splats = in.cloud.splats;
+    if (splats.size() < 8) return 1.0f;
+    Eigen::Vector3f c = Eigen::Vector3f::Zero();
+    for (const auto& g : splats) c += g.mean;
+    c /= static_cast<float>(splats.size());
+    std::vector<float> dist;
+    dist.reserve(splats.size());
+    for (const auto& g : splats) dist.push_back((g.mean - c).norm());
+    const std::size_t k = static_cast<std::size_t>(0.95f * (dist.size() - 1));
+    std::nth_element(dist.begin(), dist.begin() + k, dist.end());
+    const float extent = 2.0f * dist[k];            // robust scene span (P95 diameter, floater-tolerant)
+    if (extent < 1e-6f) return 1.0f;
+    constexpr float kCanonicalExtentM = 4.0f;       // target span; estimated, not true-metric
+    const float s = kCanonicalExtentM / extent;
+    for (auto& g : splats) { g.mean *= s; g.scale *= s; }
+    in.cloud.bounds = Eigen::AlignedBox3f(in.cloud.bounds.min() * s, in.cloud.bounds.max() * s);
+    for (auto& cam : in.cameras) cam.pose.t *= s;
+    return s;
+}
+
 Result<BuiltScene> buildScene(const PipelineRequest& req, const Context& ctx) {
     using R = Result<BuiltScene>;
 
@@ -67,6 +92,8 @@ Result<BuiltScene> buildScene(const PipelineRequest& req, const Context& ctx) {
     if (!ir) return R::err(ir.error());
     if (ir.value().cameras.empty())
         return R::err("orchestrator", "no cameras to render from");
+
+    const float world_scale = req.normalize_scale ? normalizeScale(ir.value()) : 1.0f;
 
     SegmentationModule seg;
     auto os = seg.run(ir.value().cloud, ctx);
@@ -78,7 +105,11 @@ Result<BuiltScene> buildScene(const PipelineRequest& req, const Context& ctx) {
     if (!bg) return R::err("orchestrator", "no background/support cluster");
 
     MeshExtractionModule mesher;
-    auto mr = mesher.run({&ir.value().cloud, *target, 0.005f}, ctx);
+    // Voxel spacing relative to the object's (now-metric) size — ~64 cells across its largest axis —
+    // so the grid stays bounded at any reconstruction scale (a fixed 0.005 m blew up on real captures).
+    const float targetExtent = target->bounds.sizes().maxCoeff();
+    const float voxel = std::clamp(targetExtent / 64.0f, 1e-3f, 0.05f);
+    auto mr = mesher.run({&ir.value().cloud, *target, voxel}, ctx);
     if (!mr) return R::err(mr.error());
     const Mesh& targetMesh = mr.value();
 
@@ -110,6 +141,7 @@ Result<BuiltScene> buildScene(const PipelineRequest& req, const Context& ctx) {
 
     BuiltScene b;
     b.scene.objects = {table, obj};
+    b.scene.world_scale = world_scale;   // record the COLMAP-normalization factor (metres/unit)
     b.cameras = ir.value().cameras;
     return R::ok(b);
 }

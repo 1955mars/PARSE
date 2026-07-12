@@ -18,6 +18,8 @@ struct PipelineRequest {
     std::string prompt;          // rearrangement instruction; empty => M0 single drop-to-rest
     std::string result_json_path;// if set, runRearrange writes a RearrangeResult JSON here
     std::string object_crop_path;// photographic crop of the target for the material VLM (optional)
+    bool normalize_scale = false;// rescale to a canonical metric span (for COLMAP output, whose scale
+                                 // is arbitrary); leave off for already-metric scenes (e.g. fixtures)
 };
 
 class Orchestrator {

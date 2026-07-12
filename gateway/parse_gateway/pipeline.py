@@ -57,7 +57,8 @@ def _engine_cmd(settings: Settings, job: Job, scene: Path, cameras: Path,
     """Build the `parse` invocation. Adds the material-VLM flags only when a VLM is configured AND a
     crop was produced, so the default path is unchanged and the VLM only ever improves the props."""
     cmd = [settings.engine_bin, "--scene", str(scene), "--out", str(render),
-           "--prompt", job.prompt, "--result", str(result)]
+           "--prompt", job.prompt, "--result", str(result),
+           "--normalize-scale"]  # recon output is COLMAP-scaled (arbitrary) — normalize to metres
     if cameras.exists():
         cmd += ["--cameras", str(cameras)]
     if job.target_label:

@@ -117,6 +117,23 @@ TEST(Orchestrator, InjectedMaterialClassifierIsUsed) {
     EXPECT_GT(mock->calls, 0);   // the target's material was inferred, not hand-set
 }
 
+// --normalize-scale rescales the scene to a canonical metric span (for COLMAP output); on the
+// already-metric fixture it must still run end to end and produce a render.
+TEST(Orchestrator, NormalizeScaleRunsEndToEnd) {
+    PipelineRequest req;
+    req.ply_path = sample("scene.ply");
+    req.cameras_json_path = sample("cameras.json");
+    req.target_label = "mug";
+    req.out_png = tmp("norm.png");
+    req.prompt = "move the mug to the other side of the table";
+    req.normalize_scale = true;
+
+    Orchestrator orch;
+    auto r = orch.runRearrange(req, {});
+    ASSERT_TRUE(bool(r)) << (r ? "" : r.error().message);
+    ASSERT_GT(readAll(r.value()).size(), 100u);
+}
+
 TEST(Orchestrator, RearrangeDeterministicResult) {
     auto run = [](const char* out, const char* res) {
         PipelineRequest req;

@@ -23,6 +23,12 @@ static std::string arg(int argc, char** argv, const char* flag, const std::strin
     return def;
 }
 
+static bool has_flag(int argc, char** argv, const char* flag) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], flag) == 0) return true;
+    return false;
+}
+
 namespace {
 
 std::vector<std::string> split_ws(const std::string& s) {
@@ -78,13 +84,14 @@ int main(int argc, char** argv) {
     req.prompt            = arg(argc, argv, "--prompt");
     req.result_json_path  = arg(argc, argv, "--result");
     req.object_crop_path  = arg(argc, argv, "--object-crop");
+    req.normalize_scale   = has_flag(argc, argv, "--normalize-scale");
     const std::string material_vlm = arg(argc, argv, "--material-vlm");
 
     if (req.ply_path.empty()) {
         std::cerr << "usage: parse --scene <scene.ply> --cameras <cameras.json> "
                      "--object <label> --out <out.png>\n"
                      "            [--prompt \"<rearrangement>\" --result <result.json>]\n"
-                     "            [--material-vlm \"<cmd>\" --object-crop <crop.png>]\n";
+                     "            [--material-vlm \"<cmd>\" --object-crop <crop.png>] [--normalize-scale]\n";
         return 2;
     }
 
