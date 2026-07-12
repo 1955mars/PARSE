@@ -19,7 +19,7 @@ from typing import Any, Dict, Optional
 
 from .presets import PRESETS, canonical
 
-DEFAULT_MODEL = os.environ.get("PARSE_VLM_MODEL", "mlx-community/Qwen2.5-VL-3B-Instruct-8bit")
+DEFAULT_MODEL = os.environ.get("PARSE_VLM_MODEL", "mlx-community/Qwen3-VL-4B-Instruct-4bit")
 # Qwen2.5-VL degenerates on very large images (too many vision tokens) and starves on tiny ones;
 # ~768px is the reliable middle. Override with PARSE_VLM_MAX_PX.
 MAX_IMAGE_PX = int(os.environ.get("PARSE_VLM_MAX_PX", "768"))
@@ -65,8 +65,24 @@ def run_vlm(image_path: str, prompt: str, model_id: str = DEFAULT_MODEL, max_tok
     return getattr(result, "text", str(result))
 
 
-_JSON_RE = re.compile(r"\{.*\}", re.DOTALL)
 _NUM_RE = re.compile(r"-?\d+(?:\.\d+)?")
+
+
+def _extract_json(text: str) -> Dict[str, Any]:
+    """Return the last valid JSON object in the text. Robust to models that prepend junk or a stray
+    '{' before the real object (e.g. Qwen3-VL sometimes emits '{ <noise> {\"material\":...}')."""
+    decoder = json.JSONDecoder()
+    best: Dict[str, Any] = {}
+    for i, ch in enumerate(text):
+        if ch != "{":
+            continue
+        try:
+            obj, _ = decoder.raw_decode(text, i)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(obj, dict):
+            best = obj  # keep the last one that parses
+    return best
 
 
 def _num(value: Any) -> Optional[float]:
@@ -84,15 +100,7 @@ def _num(value: Any) -> Optional[float]:
 def normalize(reply: str) -> Dict[str, Any]:
     """Turn a (possibly messy) VLM reply into a complete flat JSON dict the C++ parser accepts.
     Missing/implausible fields are filled from the material preset; density is always present."""
-    obj: Dict[str, Any] = {}
-    match = _JSON_RE.search(reply or "")
-    if match:
-        try:
-            parsed = json.loads(match.group())
-            if isinstance(parsed, dict):
-                obj = parsed
-        except json.JSONDecodeError:
-            pass
+    obj = _extract_json(reply or "")
 
     raw_name = obj.get("material") or obj.get("material_name") or obj.get("label") or ""
     key = canonical(str(raw_name) if raw_name else reply)  # fall back to sniffing the whole reply

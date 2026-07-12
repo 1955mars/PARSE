@@ -3,9 +3,10 @@ name = "parse-ml"
 version = "0.1.0"
 description = "PARSE on-device ML inference — local vision-LLM material classifier (MLX/Metal, permissive weights)"
 requires-python = ">=3.10"
-# mlx-vlm pulls mlx (Apache-2.0) + transformers; runs on Apple Silicon Metal, no CUDA.
+# mlx-vlm pulls mlx (Apache-2.0) + transformers 5.x; runs on Apple Silicon Metal, no CUDA.
+# Pinned: 0.6.4 is the tested combo. Model matters — Qwen3-VL-4B works; Qwen2.5-VL truncates on 0.6.4.
 dependencies = [
-    "mlx-vlm>=0.1",
+    "mlx-vlm==0.6.4",
     "pillow",
 ]
 

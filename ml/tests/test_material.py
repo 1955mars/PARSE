@@ -21,6 +21,24 @@ def test_markdown_fenced_json():
     assert r["density_kg_m3"] == 2300.0
 
 
+def test_extracts_real_json_after_junk_prefix():
+    # Qwen3-VL-4B sometimes emits a stray "{" + noise before the real object; keep the VLM's own numbers.
+    reply = ('{\n 2024-06-15 12:00:00\n'
+             '{"material":"wood","density_kg_m3":600,"friction":0.3,"restitution":0.5,'
+             '"is_static":true,"confidence":0.95}')
+    r = normalize(reply)
+    assert r["material"] == "wood"
+    assert r["density_kg_m3"] == 600.0      # the model's value, not the 700 preset
+    assert r["friction"] == 0.3
+    assert r["confidence"] == 0.95
+
+
+def test_last_valid_object_wins():
+    r = normalize('{"material":"plastic"} then corrected to {"material":"metal","density_kg_m3":7800}')
+    assert r["material"] == "metal"
+    assert r["density_kg_m3"] == 7800.0
+
+
 def test_missing_density_filled_from_preset():
     r = normalize('{"material":"metal"}')
     assert r["material"] == "metal"

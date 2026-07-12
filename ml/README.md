@@ -27,8 +27,18 @@ echo "Identify the material. Reply JSON {material,density_kg_m3,friction,restitu
 # → {"material": "wood", "density_kg_m3": 700.0, "friction": 0.5, ...}
 ```
 
-Model via `PARSE_VLM_MODEL` (default `mlx-community/Qwen2.5-VL-3B-Instruct-4bit`). Weights download
-once from the HF Hub (~2 GB, 4-bit) and cache under `~/.cache/huggingface`.
+Model via `PARSE_VLM_MODEL` (default `mlx-community/Qwen3-VL-4B-Instruct-4bit`, Apache-2.0). Weights
+download once from the HF Hub (~2.5 GB, 4-bit) and cache under `~/.cache/huggingface`. Inference runs
+at ~90 tok/s / ~3.9 GB peak on an M4 Pro.
+
+### Model / version notes (hard-won)
+- **Use Qwen3-VL-4B.** On `mlx-vlm 0.6.4` (transformers 5.x), **Qwen2.5-VL truncates** after `{`
+  (emits a spurious EOS) and the **Qwen3-VL-2B** variant loops (`jsonjson…`). The **4B** is the one
+  that emits clean, complete material JSON.
+- Input images are downscaled to `PARSE_VLM_MAX_PX` (default **768**) — Qwen-VL degenerates to `!!!!`
+  garbage on very large images and starves on tiny ones; ~768px is the reliable middle.
+- `normalize()` scans for the **last valid JSON object** (`raw_decode`), so a model that prepends a
+  stray `{`/noise before the real object still yields the model's own numbers, not just presets.
 
 ## Test
 
