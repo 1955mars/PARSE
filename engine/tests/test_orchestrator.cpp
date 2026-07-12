@@ -5,11 +5,24 @@
 
 #include <cstdint>
 #include <fstream>
+#include <memory>
 #include <vector>
 
+#include "engine/modules/material/MaterialClassifier.h"
 #include "engine/pipeline/Orchestrator.h"
 
 using namespace engine;
+
+namespace {
+// Records that the orchestrator asked it to classify, and returns a fixed material.
+struct MockClassifier : MaterialClassifier {
+    mutable int calls = 0;
+    Result<MaterialProps> classify(const MaterialRequest&, const Context&) const override {
+        ++calls;
+        return Result<MaterialProps>::ok(material_preset("wood"));
+    }
+};
+}  // namespace
 
 namespace {
 std::string sample(const char* name) { return std::string(PARSE_SAMPLE_DIR) + "/" + name; }
@@ -85,6 +98,23 @@ TEST(Orchestrator, RearrangeEmitsResultJson) {
     EXPECT_NE(js.find("\"physically_valid\":"), std::string::npos);
     EXPECT_NE(js.find("\"scores\":"), std::string::npos);
     EXPECT_NE(js.find("goal_match"), std::string::npos);
+}
+
+// An injected material classifier is invoked for the target and doesn't break the run.
+TEST(Orchestrator, InjectedMaterialClassifierIsUsed) {
+    PipelineRequest req;
+    req.ply_path = sample("scene.ply");
+    req.cameras_json_path = sample("cameras.json");
+    req.target_label = "mug";
+    req.out_png = tmp("mat_rearr.png");
+    req.prompt = "move the mug to the other side of the table";
+
+    auto mock = std::make_shared<MockClassifier>();
+    Orchestrator orch;
+    orch.set_material_classifier(mock);
+    auto r = orch.runRearrange(req, {});
+    ASSERT_TRUE(bool(r)) << (r ? "" : r.error().message);
+    EXPECT_GT(mock->calls, 0);   // the target's material was inferred, not hand-set
 }
 
 TEST(Orchestrator, RearrangeDeterministicResult) {
