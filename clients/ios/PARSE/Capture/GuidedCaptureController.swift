@@ -18,7 +18,7 @@ final class GuidedCaptureController: NSObject, ObservableObject, ARSessionDelega
     @Published var capturedCount = 0
     @Published var totalCount = 0
     @Published var isComplete = false
-    @Published var trackingMessage = "Point at the object, then tap to place the capture guide."
+    @Published var trackingMessage = "Point at the object, then tap to place the guide and start recording."
     @Published var motionNudge: String?            // "Move slower", etc. — nil when fine
     /// Where on screen to point the guidance arrow (view-point coordinates), and whether that target
     /// is currently in front of the camera (on-screen) or behind (edge arrow).
@@ -97,7 +97,10 @@ final class GuidedCaptureController: NSObject, ObservableObject, ARSessionDelega
         coverage = 0
         capturedCount = 0
         buildDome(at: world)
-        trackingMessage = "Slowly orbit the object. Fill the glowing rings."
+        trackingMessage = "Recording — slowly orbit the object to fill the rings."
+        // Start recording the moment the guide is placed, so the whole orbit is captured. Coverage
+        // and recording are one action: you record *while* filling the dome, not after.
+        startRecording()
     }
 
     func startRecording() {
