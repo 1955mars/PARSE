@@ -1,5 +1,7 @@
-// PARSE engine CLI (headless). M0 usage:
-//   parse --scene data/sample/scene.ply --cameras data/sample/cameras.json --object mug --out out.png
+// PARSE engine CLI (headless).
+//   M0 drop-to-rest:  parse --scene scene.ply --cameras cameras.json --object mug --out out.png
+//   Rearrange (M1-6): add --prompt "move the mug ..." [--result result.json] to run the
+//                     prompt-driven relocation and emit a RearrangeResult JSON for the gateway.
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -17,10 +19,13 @@ int main(int argc, char** argv) {
     req.cameras_json_path = arg(argc, argv, "--cameras");
     req.target_label      = arg(argc, argv, "--object", "mug");
     req.out_png           = arg(argc, argv, "--out", "out.png");
+    req.prompt            = arg(argc, argv, "--prompt");
+    req.result_json_path  = arg(argc, argv, "--result");
 
     if (req.ply_path.empty()) {
         std::cerr << "usage: parse --scene <scene.ply> --cameras <cameras.json> "
-                     "--object <label> --out <out.png>\n";
+                     "--object <label> --out <out.png>\n"
+                     "            [--prompt \"<rearrangement>\" --result <result.json>]\n";
         return 2;
     }
 
@@ -29,7 +34,9 @@ int main(int argc, char** argv) {
     ctx.log = [](const std::string& m) { std::cerr << "[parse] " << m << "\n"; };
 
     engine::Orchestrator orch;
-    auto r = orch.runM0(req, ctx);
+    // A prompt (or a requested result JSON) selects the rearrangement path; otherwise the M0 drop.
+    const bool rearrange = !req.prompt.empty() || !req.result_json_path.empty();
+    auto r = rearrange ? orch.runRearrange(req, ctx) : orch.runM0(req, ctx);
     if (!r) {
         std::cerr << "error [" << r.error().module << "]: " << r.error().message << "\n";
         return 1;

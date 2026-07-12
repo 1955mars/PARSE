@@ -10,13 +10,21 @@ namespace engine {
 struct PipelineRequest {
     std::string ply_path;
     std::string cameras_json_path;
-    std::string target_label;   // e.g. "mug"
+    std::string target_label;    // e.g. "mug"
     std::string out_png;
+    std::string prompt;          // rearrangement instruction; empty => M0 single drop-to-rest
+    std::string result_json_path;// if set, runRearrange writes a RearrangeResult JSON here
 };
 
 class Orchestrator {
 public:
     Result<std::string> runM0(const PipelineRequest& req, const Context& ctx);  // returns out png
+
+    // Prompt-driven rearrangement (M1-6 gateway path): ingest -> segment -> build scene ->
+    // Rearrange(prompt) -> render the top candidate to out_png. If result_json_path is set,
+    // serialize the ranked candidates to a RearrangeResult (contracts/schemas/result.schema.json).
+    // Returns the out png path.
+    Result<std::string> runRearrange(const PipelineRequest& req, const Context& ctx);
 };
 
 }  // namespace engine

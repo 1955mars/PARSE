@@ -1,12 +1,16 @@
 #include "engine/pipeline/Orchestrator.h"
 
 #include <algorithm>
+#include <fstream>
+#include <iomanip>
 #include <limits>
+#include <sstream>
 
 #include "engine/modules/ingest/IngestModule.h"
 #include "engine/modules/segmentation/SegmentationModule.h"
 #include "engine/modules/mesh/MeshExtractionModule.h"
 #include "engine/modules/physics/PhysicsModule.h"
+#include "engine/modules/rearrange/RearrangeModule.h"
 #include "engine/modules/render/RenderModule.h"
 
 namespace engine {
@@ -47,10 +51,13 @@ const ObjectCluster* background(const ObjectSet& os) {
     return nullptr;
 }
 
-}  // namespace
+// The M0 scene: a static support box from the background bounds + the target's extracted mesh,
+// lifted so its lowest point starts a small gap above the support. Shared by runM0 (drop-to-rest)
+// and runRearrange (prompt-driven relocation), which differ only in what they do with this scene.
+struct BuiltScene { SceneGraph scene; std::vector<Camera> cameras; };
 
-Result<std::string> Orchestrator::runM0(const PipelineRequest& req, const Context& ctx) {
-    using R = Result<std::string>;
+Result<BuiltScene> buildScene(const PipelineRequest& req, const Context& ctx) {
+    using R = Result<BuiltScene>;
 
     IngestModule ingest;
     auto ir = ingest.run({req.ply_path, req.cameras_json_path}, ctx);
@@ -72,8 +79,6 @@ Result<std::string> Orchestrator::runM0(const PipelineRequest& req, const Contex
     if (!mr) return R::err(mr.error());
     const Mesh& targetMesh = mr.value();
 
-    // Static support: box from the background bounds. Dynamic target: its extracted mesh,
-    // lifted so its lowest point starts a small gap above the support, then dropped to rest.
     const float tableTop = bg->bounds.max().y();
     float targetMinY = std::numeric_limits<float>::infinity();
     for (const auto& v : targetMesh.verts) targetMinY = std::min(targetMinY, v.y());
@@ -100,12 +105,83 @@ Result<std::string> Orchestrator::runM0(const PipelineRequest& req, const Contex
     obj.transform = Eigen::Isometry3f(Eigen::Translation3f(0.f, lift, 0.f));
     obj.label = req.target_label;
 
-    SceneGraph scene;
-    scene.objects = {table, obj};
+    BuiltScene b;
+    b.scene.objects = {table, obj};
+    b.cameras = ir.value().cameras;
+    return R::ok(b);
+}
 
+std::string sceneIdFromPath(const std::string& ply_path) {
+    std::size_t slash = ply_path.find_last_of("/\\");
+    std::string base = slash == std::string::npos ? ply_path : ply_path.substr(slash + 1);
+    std::size_t dot = base.find_last_of('.');
+    return dot == std::string::npos ? base : base.substr(0, dot);
+}
+
+std::string jsonEscape(const std::string& s) {
+    std::string o;
+    o.reserve(s.size());
+    for (char c : s) {
+        if (c == '"' || c == '\\') o += '\\';
+        o += c;
+    }
+    return o;
+}
+
+// Serialize ranked candidates to a RearrangeResult (contracts/schemas/result.schema.json).
+// Hand-rolled to keep engine-core dependency-light (Eigen + Bullet only). Transforms are 4x4
+// row-major world matrices; scores are the module's per-candidate map.
+Result<std::string> writeResultJson(const std::string& path, const std::string& scene_id,
+                                    const std::vector<Arrangement>& arrangements) {
+    using R = Result<std::string>;
+    std::ostringstream o;
+    o << std::setprecision(7);
+    o << "{\"scene_id\":\"" << jsonEscape(scene_id) << "\",\"arrangements\":[";
+    for (std::size_t a = 0; a < arrangements.size(); ++a) {
+        if (a) o << ',';
+        o << "{\"transforms\":[";
+        for (std::size_t t = 0; t < arrangements[a].transforms.size(); ++t) {
+            if (t) o << ',';
+            const Eigen::Matrix4f m = arrangements[a].transforms[t].matrix();
+            o << '[';
+            for (int r = 0; r < 4; ++r)
+                for (int c = 0; c < 4; ++c) {
+                    if (r || c) o << ',';
+                    o << m(r, c);
+                }
+            o << ']';
+        }
+        o << "],\"physically_valid\":" << (arrangements[a].physically_valid ? "true" : "false");
+        o << ",\"scores\":{";
+        std::size_t k = 0;
+        for (const auto& kv : arrangements[a].scores) {
+            if (k++) o << ',';
+            o << '"' << jsonEscape(kv.first) << "\":" << kv.second;
+        }
+        o << "}}";
+    }
+    o << "]}";
+
+    std::ofstream f(path, std::ios::binary);
+    if (!f) return R::err("orchestrator", "cannot open result json for write: " + path);
+    f << o.str();
+    if (!f) return R::err("orchestrator", "failed writing result json: " + path);
+    return R::ok(path);
+}
+
+}  // namespace
+
+Result<std::string> Orchestrator::runM0(const PipelineRequest& req, const Context& ctx) {
+    using R = Result<std::string>;
+
+    auto bs = buildScene(req, ctx);
+    if (!bs) return R::err(bs.error());
+    SceneGraph scene = bs.value().scene;
+
+    // Drop the target to rest on the support.
     PhysicsRequest preq;
     preq.scene = scene;
-    preq.arrangement.transforms = {table.transform, obj.transform};
+    preq.arrangement.transforms = {scene.objects[0].transform, scene.objects[1].transform};
     preq.max_steps = 1200;
     PhysicsModule physics;
     auto pr = physics.run(preq, ctx);
@@ -116,9 +192,40 @@ Result<std::string> Orchestrator::runM0(const PipelineRequest& req, const Contex
         scene.objects[i].transform = pr.value().resolved.transforms[i];
 
     RenderModule render;
-    RenderRequest rreq{scene, ir.value().cameras.front(), req.out_png};
+    RenderRequest rreq{scene, bs.value().cameras.front(), req.out_png};
     auto rr = render.run(rreq, ctx);
     if (!rr) return R::err(rr.error());
+    return R::ok(rr.value());
+}
+
+Result<std::string> Orchestrator::runRearrange(const PipelineRequest& req, const Context& ctx) {
+    using R = Result<std::string>;
+
+    auto bs = buildScene(req, ctx);
+    if (!bs) return R::err(bs.error());
+    const SceneGraph& scene = bs.value().scene;
+
+    RearrangeModule rearrange;
+    auto cand = rearrange.run({scene, req.prompt, 3}, ctx);
+    if (!cand) return R::err(cand.error());
+    if (cand.value().empty()) return R::err("orchestrator", "rearrange produced no candidates");
+    const std::vector<Arrangement>& arrangements = cand.value();
+
+    // Render the top-ranked candidate.
+    SceneGraph best = scene;
+    const Arrangement& top = arrangements.front();
+    for (std::size_t i = 0; i < best.objects.size() && i < top.transforms.size(); ++i)
+        best.objects[i].transform = top.transforms[i];
+
+    RenderModule render;
+    RenderRequest rreq{best, bs.value().cameras.front(), req.out_png};
+    auto rr = render.run(rreq, ctx);
+    if (!rr) return R::err(rr.error());
+
+    if (!req.result_json_path.empty()) {
+        auto w = writeResultJson(req.result_json_path, sceneIdFromPath(req.ply_path), arrangements);
+        if (!w) return R::err(w.error());
+    }
     return R::ok(rr.value());
 }
 
