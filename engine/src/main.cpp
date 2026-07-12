@@ -85,6 +85,7 @@ int main(int argc, char** argv) {
     req.result_json_path  = arg(argc, argv, "--result");
     req.object_crop_path  = arg(argc, argv, "--object-crop");
     req.normalize_scale   = has_flag(argc, argv, "--normalize-scale");
+    req.instances_path    = arg(argc, argv, "--instances");
     const std::string material_vlm = arg(argc, argv, "--material-vlm");
 
     if (req.ply_path.empty()) {

@@ -20,6 +20,8 @@ struct PipelineRequest {
     std::string object_crop_path;// photographic crop of the target for the material VLM (optional)
     bool normalize_scale = false;// rescale to a canonical metric span (for COLMAP output, whose scale
                                  // is arbitrary); leave off for already-metric scenes (e.g. fixtures)
+    std::string instances_path;  // per-Gaussian instance ids (recon multi-instance seg); if set, the
+                                 // ObjectSet comes from these instead of the geometric SegmentationModule
 };
 
 class Orchestrator {
