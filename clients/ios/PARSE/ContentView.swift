@@ -10,6 +10,7 @@ struct ContentView: View {
     @State private var pickedVideo: URL?
     @State private var photoItem: PhotosPickerItem?
     @State private var showCamera = false
+    @State private var showGuided = false
 
     private var canSubmit: Bool {
         pickedVideo != nil && !prompt.trimmingCharacters(in: .whitespaces).isEmpty && !vm.isBusy
@@ -36,7 +37,11 @@ struct ContentView: View {
                         .textInputAutocapitalization(.never)
                 }
 
-                Section("Capture") {
+                Section {
+                    Button { showGuided = true } label: {
+                        Label("Guided capture", systemImage: "camera.viewfinder")
+                            .fontWeight(.semibold)
+                    }
                     Button { showCamera = true } label: {
                         Label("Record video", systemImage: "video.fill")
                     }
@@ -47,6 +52,10 @@ struct ContentView: View {
                         Label(v.lastPathComponent, systemImage: "checkmark.circle.fill")
                             .font(.footnote).foregroundStyle(.green)
                     }
+                } header: {
+                    Text("Capture")
+                } footer: {
+                    Text("Guided capture overlays cues that steer you around the object for full coverage.")
                 }
 
                 Section {
@@ -93,6 +102,9 @@ struct ContentView: View {
             .sheet(isPresented: $showCamera) {
                 CameraVideoPicker { url in pickedVideo = url }
                     .ignoresSafeArea()
+            }
+            .fullScreenCover(isPresented: $showGuided) {
+                GuidedCaptureView { url in pickedVideo = url }
             }
             .onChange(of: photoItem) { _, item in
                 guard let item else { return }
