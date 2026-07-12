@@ -1,0 +1,6 @@
+# Xcode per-user + build artifacts (the .xcodeproj itself is committed; regen with `xcodegen`)
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+.DS_Store
