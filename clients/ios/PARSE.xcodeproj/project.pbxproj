@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0460C3348C9915A85A014ACA /* CaptureStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E0FBCE47119E6D796084CB9 /* CaptureStore.swift */; };
 		05834799342C62DF1CA020F1 /* VideoPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB13BE5082B10E5A4E897624 /* VideoPicker.swift */; };
 		1AF3E5734AA821B74E712C2C /* CaptureViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EA5D5F5F5824DC1474DA7C4 /* CaptureViewModel.swift */; };
 		20FBD65BF46AF1C636D08E5B /* GuidedCaptureController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F99CABA90CA8F53BF5A5EBD /* GuidedCaptureController.swift */; };
@@ -25,6 +26,7 @@
 		1AC108166199295F91F4E315 /* CoverageModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoverageModel.swift; sourceTree = "<group>"; };
 		41DA8BD5C9A98C3617BC28DC /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		4EA5D5F5F5824DC1474DA7C4 /* CaptureViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureViewModel.swift; sourceTree = "<group>"; };
+		5E0FBCE47119E6D796084CB9 /* CaptureStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureStore.swift; sourceTree = "<group>"; };
 		7F99CABA90CA8F53BF5A5EBD /* GuidedCaptureController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuidedCaptureController.swift; sourceTree = "<group>"; };
 		A6D5E997CAB63A7F8A07790B /* ARFrameRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ARFrameRecorder.swift; sourceTree = "<group>"; };
 		B2B59BD814AEAA2AD049E91E /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -46,6 +48,7 @@
 		18F9CD505802F22C835B44D4 /* PARSE */ = {
 			isa = PBXGroup;
 			children = (
+				5E0FBCE47119E6D796084CB9 /* CaptureStore.swift */,
 				4EA5D5F5F5824DC1474DA7C4 /* CaptureViewModel.swift */,
 				41DA8BD5C9A98C3617BC28DC /* ContentView.swift */,
 				E1D431B05A47244E3C1FA4D5 /* GatewayClient.swift */,
@@ -133,6 +136,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B47EBBE25CA5D50BF355CCE9 /* ARFrameRecorder.swift in Sources */,
+				0460C3348C9915A85A014ACA /* CaptureStore.swift in Sources */,
 				1AF3E5734AA821B74E712C2C /* CaptureViewModel.swift in Sources */,
 				5491FB0030F86F83AC2BD60D /* ContentView.swift in Sources */,
 				B09E779EA9D2D3164CF91DDD /* CoverageModel.swift in Sources */,
