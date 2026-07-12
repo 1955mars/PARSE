@@ -1,11 +1,14 @@
 #include "engine/pipeline/Orchestrator.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <fstream>
 #include <iomanip>
 #include <limits>
 #include <memory>
 #include <sstream>
+#include <unordered_map>
+#include <vector>
 
 #include "engine/modules/ingest/IngestModule.h"
 #include "engine/modules/segmentation/SegmentationModule.h"
@@ -111,6 +114,46 @@ float normalizeScale(IngestResult& in) {
     return s;
 }
 
+// Read per-Gaussian instance ids (int32 count + int32[count], little-endian) written by recon's
+// multi-instance segmentation. Aligns to splats by index (both readers keep PLY order).
+Result<std::vector<std::int32_t>> loadInstances(const std::string& path, std::size_t n) {
+    using R = Result<std::vector<std::int32_t>>;
+    std::ifstream f(path, std::ios::binary);
+    if (!f) return R::err("orchestrator", "cannot open instances: " + path);
+    std::int32_t count = 0;
+    f.read(reinterpret_cast<char*>(&count), 4);
+    if (!f || count < 0 || static_cast<std::size_t>(count) != n)
+        return R::err("orchestrator", "instances count " + std::to_string(count) +
+                                      " != " + std::to_string(n) + " splats");
+    std::vector<std::int32_t> ids(n);
+    f.read(reinterpret_cast<char*>(ids.data()), static_cast<std::streamsize>(n) * 4);
+    if (!f) return R::err("orchestrator", "instances file truncated");
+    return R::ok(ids);
+}
+
+// Build the ObjectSet straight from instance ids, bypassing the geometric SegmentationModule. The
+// largest instance is the background/support (kBackgroundId); the rest are candidate objects.
+ObjectSet objectSetFromInstances(const GaussianCloud& cloud, const std::vector<std::int32_t>& ids) {
+    std::unordered_map<std::int32_t, ObjectCluster> by_id;
+    for (std::size_t i = 0; i < cloud.splats.size(); ++i) {
+        const std::int32_t id = ids[i];
+        if (id < 0) continue;
+        auto& c = by_id[id];
+        c.splat_indices.push_back(static_cast<std::uint32_t>(i));
+        c.bounds.extend(cloud.splats[i].mean);
+    }
+    std::int32_t bg_id = -1;
+    std::size_t best = 0;
+    for (const auto& [id, c] : by_id)
+        if (c.splat_indices.size() > best) { best = c.splat_indices.size(); bg_id = id; }
+    ObjectSet os;
+    for (auto& [id, c] : by_id) {
+        c.id = (id == bg_id) ? ObjectSet::kBackgroundId : (id + 1);  // +1: keep non-bg ids off 0
+        os.objects.push_back(std::move(c));
+    }
+    return os;
+}
+
 Result<BuiltScene> buildScene(const PipelineRequest& req, const Context& ctx) {
     using R = Result<BuiltScene>;
 
@@ -122,12 +165,21 @@ Result<BuiltScene> buildScene(const PipelineRequest& req, const Context& ctx) {
 
     const float world_scale = req.normalize_scale ? normalizeScale(ir.value()) : 1.0f;
 
-    SegmentationModule seg;
-    auto os = seg.run(ir.value().cloud, ctx);
-    if (!os) return R::err(os.error());
+    ObjectSet objset;
+    if (!req.instances_path.empty()) {
+        auto ids = loadInstances(req.instances_path, ir.value().cloud.splats.size());
+        if (!ids) return R::err(ids.error());
+        objset = objectSetFromInstances(ir.value().cloud, ids.value());
+        ctx.log("segmentation: " + std::to_string(objset.objects.size()) + " instances (from file)");
+    } else {
+        SegmentationModule seg;
+        auto os = seg.run(ir.value().cloud, ctx);
+        if (!os) return R::err(os.error());
+        objset = std::move(os.value());
+    }
 
-    const ObjectCluster* target = pickTarget(os.value(), req.target_label);
-    const ObjectCluster* bg = background(os.value());
+    const ObjectCluster* target = pickTarget(objset, req.target_label);
+    const ObjectCluster* bg = background(objset);
     if (!target) return R::err("orchestrator", "no target object found (only background)");
     if (!bg) return R::err("orchestrator", "no background/support cluster");
 

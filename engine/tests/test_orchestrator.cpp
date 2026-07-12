@@ -153,6 +153,27 @@ TEST(Orchestrator, RearrangeBestCandidateIsValid) {
     EXPECT_NE(js.find("\"physically_valid\":true"), std::string::npos);
 }
 
+// A per-Gaussian instances file whose count doesn't match the splat count is rejected (guards the
+// index-alignment contract between recon's instance ids and the engine's splats).
+TEST(Orchestrator, InstancesCountMismatchErrors) {
+    const std::string p = tmp("bad.instances.bin");
+    std::ofstream f(p, std::ios::binary);
+    std::int32_t count = 5;
+    f.write(reinterpret_cast<char*>(&count), 4);
+    std::int32_t ids[5] = {0, 1, 0, 0, 0};
+    f.write(reinterpret_cast<char*>(ids), sizeof(ids));
+    f.close();
+
+    PipelineRequest req;
+    req.ply_path = sample("scene.ply");
+    req.cameras_json_path = sample("cameras.json");
+    req.out_png = tmp("inst_bad.png");
+    req.prompt = "move the mug";
+    req.instances_path = p;   // count 5 != the fixture's splat count -> error
+    Orchestrator orch;
+    EXPECT_FALSE(bool(orch.runRearrange(req, {})));
+}
+
 TEST(Orchestrator, RearrangeDeterministicResult) {
     auto run = [](const char* out, const char* res) {
         PipelineRequest req;

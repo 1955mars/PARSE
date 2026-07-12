@@ -144,6 +144,10 @@ def main():
     print(f"{n_final} instances after size filter (>= {args.min_gaussians} gaussians)", flush=True)
 
     np.save(args.out + ".npy", final)
+    # engine-consumable sidecar: int32 count + int32[count] (PLY order) — read by parse --instances
+    with open(args.out + ".bin", "wb") as fb:
+        np.array([n], dtype="<i4").tofile(fb)
+        final.astype("<i4").tofile(fb)
 
     # coloured-by-instance render for inspection
     rng = np.random.default_rng(1)
