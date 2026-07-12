@@ -101,13 +101,15 @@ contracts → ingest → segmentation → mesh → physics → render → orches
       COLMAP-scaled splat — percolation window too thin); `splat_inpaint.py` moves it and fills the
       vacated footprint with **LaMa** (~12s CPU). Demo: garden table moved with no ground carried,
       origin healed (`docs/img/m1-5/`). Multi-view-consistent heal (AuraFusion360-class) = GPU-tier follow-up.
-- [~] **M1-6** gateway + minimal iOS capture/upload + web viewer. *Lanes:* gateway/ios/web.
+- [x] **M1-6** gateway + minimal iOS capture/upload + web viewer. *Lanes:* gateway/ios/web.
       *(operator — outside engine-core.)*
       **web ✅ (#28):** `clients/web/index.html` — self-contained WebGL2 EWA **splat** viewer (constrained-orbit
       twin + 4-angle before/after rearrangement gallery) + `clients/web/preview/` build pipeline (whole-object
       column segmentation + heal). Consumes `contracts/schemas/result.schema.json`.
-      **gateway ✅:** `gateway/` — thin FastAPI service, video→recon→engine→`RearrangeResult`
+      **gateway ✅ (#29):** `gateway/` — thin FastAPI service, video→recon→engine→`RearrangeResult`
       (`POST /v1/scenes` + poll; serves render + `scene.ply`). Engine CLI gained `--prompt`/`--result`
       to emit a schema-valid `RearrangeResult` (Orchestrator::runRearrange). 5 API tests + 2 engine tests.
-      Remaining: **iOS** capture/upload (posts to `POST /v1/scenes`).
+      **iOS ✅:** `clients/ios/` — SwiftUI app: record/pick a video → `POST /v1/scenes` → poll → view the
+      rearranged render + scores. Talks to the Mac gateway over LAN (on-device processing not feasible for
+      3DGS recon at M1). Builds + launches in the iOS 26.2 simulator (xcodegen `project.yml`).
 - [ ] replace the synthetic M0-0 fixture with a real capture (exercises SPIKE-3). *(human/GPU)*

@@ -1,0 +1,35 @@
+# XcodeGen spec — source of truth for PARSE.xcodeproj.
+# Regenerate with:  xcodegen generate   (run in clients/ios)
+name: PARSE
+options:
+  bundleIdPrefix: com.parse
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  PARSE:
+    type: application
+    platform: iOS
+    sources:
+      - path: PARSE
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.parse.app
+        PRODUCT_NAME: PARSE
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: PARSE/Info.plist
+schemes:
+  PARSE:
+    build:
+      targets:
+        PARSE: all
+    run:
+      config: Debug
+    archive:
+      config: Release
