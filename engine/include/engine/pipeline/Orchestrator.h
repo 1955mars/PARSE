@@ -22,6 +22,8 @@ struct PipelineRequest {
                                  // is arbitrary); leave off for already-metric scenes (e.g. fixtures)
     std::string instances_path;  // per-Gaussian instance ids (recon multi-instance seg); if set, the
                                  // ObjectSet comes from these instead of the geometric SegmentationModule
+    std::string instance_labels_path;  // "<id>\t<label>" per line (VLM); tags instances so a prompt
+                                       // ("move the table") selects the right one
 };
 
 class Orchestrator {
