@@ -101,6 +101,9 @@ contracts → ingest → segmentation → mesh → physics → render → orches
       COLMAP-scaled splat — percolation window too thin); `splat_inpaint.py` moves it and fills the
       vacated footprint with **LaMa** (~12s CPU). Demo: garden table moved with no ground carried,
       origin healed (`docs/img/m1-5/`). Multi-view-consistent heal (AuraFusion360-class) = GPU-tier follow-up.
-- [~] **M1-6** gateway + minimal iOS capture/upload + web Three.js viewer. *Lanes:* gateway/ios/web.
-      *(operator — outside engine-core.)*
+- [~] **M1-6** gateway + minimal iOS capture/upload + web viewer. *Lanes:* gateway/ios/web.
+      *(operator — outside engine-core.)* **web ✅:** `clients/web/index.html` — self-contained raw-WebGL
+      point-cloud viewer for the twin (drag-orbit, drop a `scene.ply` / `?scene=`) + a result panel
+      consuming `contracts/schemas/result.schema.json` (before/after + validity/scores). No deps, no build.
+      Remaining: **gateway** (recon→engine→result API) and **iOS** capture/upload.
 - [ ] replace the synthetic M0-0 fixture with a real capture (exercises SPIKE-3). *(human/GPU)*

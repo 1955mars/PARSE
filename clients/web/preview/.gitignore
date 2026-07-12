@@ -1,0 +1,4 @@
+# generated preview assets — reproducible from the scripts, not tracked
+renders/
+dist/
+__pycache__/
