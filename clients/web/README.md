@@ -1,8 +1,8 @@
 # clients/web — PARSE digital-twin viewer
 
-A self-contained web viewer for the reconstructed twin + the rearrangement result. Raw WebGL
-point-cloud renderer with orbit controls — **no dependencies, no build step** (matches the project's
-permissive, self-contained ethos). One file: `index.html`.
+A self-contained web viewer for the reconstructed twin + the rearrangement result. WebGL2 **EWA splat**
+renderer (projected 3D covariance, depth-sorted, alpha-composited) with orbit controls — **no runtime
+dependencies** (matches the project's permissive, self-contained ethos). One file: `index.html`.
 
 ## Run
 Open `index.html` directly, or serve the folder:
@@ -19,15 +19,20 @@ The `.ply` is parsed in-browser (binary little-endian 3DGS): Gaussian means → 
 flipped on load (recon output is COLMAP y-down).
 
 ## Result panel
-Consumes `contracts/schemas/result.schema.json` (`RearrangeResult`). A preview build can embed the
-before/after render + the winning arrangement's `physically_valid` flag and `scores`. In the app these
-come from the gateway (M1-6 gateway lane) alongside the scene.
+Consumes `contracts/schemas/result.schema.json` (`RearrangeResult`). The demo build embeds the 4-angle
+before/after rearrangement + the winning arrangement's `physically_valid` flag and `scores`. In the app
+these come from the gateway (M1-6 gateway lane) alongside the scene.
 
 ## Controls
-Drag to orbit · scroll to zoom · the slider sets point size.
+Drag to orbit (held near the captured viewpoints) · scroll to zoom · the slider compares before/after.
+
+## Demo build
+`window.__PARSE_EMBEDDED__` lets a build inline a downsampled splat cloud + the rearrangement for a
+zero-config demo; it's absent (null) in this repo copy, which loads via drop / `?scene=`. The generator
+lives in [`preview/`](preview/README.md) — it renders the "move an object + heal the gap" result from a
+`scene.ply` and assembles a self-contained page. See that README for how whole-object segmentation is
+done (select the object's footprint **column**, not its top skin, and heal a generous footprint).
 
 ## Notes
-- Renders Gaussian **means as points** — a fast, dependency-free twin preview, not a full splat raster
-  (that's the engine's `recon/tools/splat_render.py`). A WebGL splat pass is a later enhancement.
-- `window.__PARSE_EMBEDDED__` lets a preview build inline a downsampled cloud + result for a zero-config
-  demo; it's absent (null) in the repo copy, which loads via drop / `?scene=`.
+- The hero orbit is clamped to the captured viewpoints, where a downsampled splat looks its best; the
+  4 gallery angles are full-res renders from `recon/tools/splat_render.py`.
