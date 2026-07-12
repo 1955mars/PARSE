@@ -24,6 +24,7 @@ def test_engine_cmd_default_has_no_vlm(tmp_path):
     assert "--material-vlm" not in cmd and "--object-crop" not in cmd
     assert cmd[:3] == ["/bin/parse", "--scene", "/x/scene.ply"]
     assert "--prompt" in cmd and "--object" in cmd
+    assert "--normalize-scale" in cmd  # recon output is always COLMAP-scaled
 
 
 def test_engine_cmd_adds_vlm_when_configured_and_crop_present(tmp_path):
