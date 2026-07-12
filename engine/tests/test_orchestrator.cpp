@@ -51,3 +51,56 @@ TEST(Orchestrator, MissingSceneErrors) {
                          tmp("m0_missing.png")}, {});
     EXPECT_FALSE(bool(r));
 }
+
+// M1-6 gateway path: prompt-driven rearrangement renders a PNG and emits a RearrangeResult JSON
+// (contracts/schemas/result.schema.json) the gateway returns to clients.
+TEST(Orchestrator, RearrangeEmitsResultJson) {
+    PipelineRequest req;
+    req.ply_path = sample("scene.ply");
+    req.cameras_json_path = sample("cameras.json");
+    req.target_label = "mug";
+    req.out_png = tmp("rearr.png");
+    req.prompt = "move the mug to the other side of the table";
+    req.result_json_path = tmp("rearr_result.json");
+
+    Orchestrator orch;
+    auto r = orch.runRearrange(req, {});
+    ASSERT_TRUE(bool(r)) << (r ? "" : r.error().message);
+
+    // PNG produced.
+    auto png = readAll(r.value());
+    ASSERT_GT(png.size(), 100u);
+    const std::uint8_t sig[8] = {137, 80, 78, 71, 13, 10, 26, 10};
+    for (int i = 0; i < 8; ++i) EXPECT_EQ(png[i], sig[i]);
+
+    // result.json exists, is a JSON object with the schema's required keys and the scene id.
+    std::ifstream jf(req.result_json_path);
+    std::string js{std::istreambuf_iterator<char>(jf), std::istreambuf_iterator<char>()};
+    ASSERT_FALSE(js.empty());
+    EXPECT_EQ(js.front(), '{');
+    EXPECT_EQ(js.back(), '}');
+    EXPECT_NE(js.find("\"scene_id\":\"scene\""), std::string::npos);
+    EXPECT_NE(js.find("\"arrangements\":["), std::string::npos);
+    EXPECT_NE(js.find("\"transforms\":"), std::string::npos);
+    EXPECT_NE(js.find("\"physically_valid\":"), std::string::npos);
+    EXPECT_NE(js.find("\"scores\":"), std::string::npos);
+    EXPECT_NE(js.find("goal_match"), std::string::npos);
+}
+
+TEST(Orchestrator, RearrangeDeterministicResult) {
+    auto run = [](const char* out, const char* res) {
+        PipelineRequest req;
+        req.ply_path = sample("scene.ply");
+        req.cameras_json_path = sample("cameras.json");
+        req.target_label = "mug";
+        req.out_png = tmp(out);
+        req.prompt = "move the mug to the other side of the table";
+        req.result_json_path = tmp(res);
+        Orchestrator o;
+        auto r = o.runRearrange(req, {});
+        EXPECT_TRUE(bool(r)) << (r ? "" : r.error().message);
+        std::ifstream f(req.result_json_path);
+        return std::string{std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+    };
+    EXPECT_EQ(run("rearr_a.png", "rearr_a.json"), run("rearr_b.png", "rearr_b.json"));
+}

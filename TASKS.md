@@ -102,8 +102,12 @@ contracts → ingest → segmentation → mesh → physics → render → orches
       vacated footprint with **LaMa** (~12s CPU). Demo: garden table moved with no ground carried,
       origin healed (`docs/img/m1-5/`). Multi-view-consistent heal (AuraFusion360-class) = GPU-tier follow-up.
 - [~] **M1-6** gateway + minimal iOS capture/upload + web viewer. *Lanes:* gateway/ios/web.
-      *(operator — outside engine-core.)* **web ✅:** `clients/web/index.html` — self-contained raw-WebGL
-      point-cloud viewer for the twin (drag-orbit, drop a `scene.ply` / `?scene=`) + a result panel
-      consuming `contracts/schemas/result.schema.json` (before/after + validity/scores). No deps, no build.
-      Remaining: **gateway** (recon→engine→result API) and **iOS** capture/upload.
+      *(operator — outside engine-core.)*
+      **web ✅ (#28):** `clients/web/index.html` — self-contained WebGL2 EWA **splat** viewer (constrained-orbit
+      twin + 4-angle before/after rearrangement gallery) + `clients/web/preview/` build pipeline (whole-object
+      column segmentation + heal). Consumes `contracts/schemas/result.schema.json`.
+      **gateway ✅:** `gateway/` — thin FastAPI service, video→recon→engine→`RearrangeResult`
+      (`POST /v1/scenes` + poll; serves render + `scene.ply`). Engine CLI gained `--prompt`/`--result`
+      to emit a schema-valid `RearrangeResult` (Orchestrator::runRearrange). 5 API tests + 2 engine tests.
+      Remaining: **iOS** capture/upload (posts to `POST /v1/scenes`).
 - [ ] replace the synthetic M0-0 fixture with a real capture (exercises SPIKE-3). *(human/GPU)*
