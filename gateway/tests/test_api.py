@@ -45,7 +45,8 @@ def stub_pipeline(job: Job, settings: Settings, video_path: Path) -> dict:
 
 def make_client(pipeline=stub_pipeline, tmp_path=None):
     settings = Settings(jobs_dir=Path(tmp_path), engine_bin="parse", recon_python="python",
-                        ffmpeg="ffmpeg", frame_fps=2, recon_iterations=7000, recon_num_downscales=1)
+                        ffmpeg="ffmpeg", frame_fps=2, recon_iterations=7000, recon_num_downscales=1,
+                        material_vlm_cmd="", splat_render_py="splat_render.py")
     return TestClient(create_app(settings=settings, pipeline=pipeline, executor=InlineExecutor()))
 
 

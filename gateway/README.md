@@ -34,11 +34,21 @@ viewer consumes; `scene_url` feeds the viewer's `?scene=` loader.
 pip install -e gateway            # fastapi + uvicorn + python-multipart
 export PARSE_ENGINE_BIN=build/engine-core/engine/parse   # the built engine CLI
 export PARSE_RECON_PYTHON=recon/.venv/bin/python          # a python that can `import recon`
+# optional: on-device material VLM (else the engine uses its geometry heuristic)
+export PARSE_MATERIAL_VLM="$(pwd)/ml/.venv/bin/python -m parse_ml.material"
 parse-gateway                     # or: python -m parse_gateway   (127.0.0.1:8000)
 ```
 
 Config (env): `PARSE_JOBS_DIR`, `PARSE_ENGINE_BIN`, `PARSE_RECON_PYTHON`, `PARSE_FFMPEG`,
-`PARSE_FRAME_FPS`, `PARSE_RECON_ITERATIONS`, `PARSE_RECON_DOWNSCALES`, `PARSE_GATEWAY_HOST/PORT`.
+`PARSE_FRAME_FPS`, `PARSE_RECON_ITERATIONS`, `PARSE_RECON_DOWNSCALES`, `PARSE_GATEWAY_HOST/PORT`,
+`PARSE_MATERIAL_VLM`, `PARSE_SPLAT_RENDER`.
+
+### Material VLM (auto-crop)
+When `PARSE_MATERIAL_VLM` is set, the pipeline renders a splat view of the reconstructed scene
+(`recon/tools/splat_render.py`, via `PARSE_RECON_PYTHON` — needs numpy + Pillow) and passes it to the
+engine as `--object-crop`, so the on-device material VLM classifies from real imagery instead of a
+geometry guess. Best-effort: if the render fails, the engine falls back to the heuristic. (A *tight
+per-object* crop needs Phase-B segmentation; this framed scene view fires the VLM today.)
 
 ## Test
 
