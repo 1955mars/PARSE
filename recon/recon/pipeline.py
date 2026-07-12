@@ -110,7 +110,12 @@ def reconstruct(frames_dir, out_dir, **train_kw):
     db = work / "database.db"
     subprocess.run(["colmap", "feature_extractor", "--database_path", str(db),
                     "--image_path", str(frames_dir)], check=True)
-    subprocess.run(["colmap", "exhaustive_matcher", "--database_path", str(db)], check=True)
+    # Frames come from a handheld video, so they're time-ordered: match each image only to its nearby
+    # neighbours instead of all-pairs. Exhaustive matching is O(n^2) — ~119k pairs for a 2-minute
+    # capture — and stalls on CPU; sequential matching is ~overlap*n pairs and is the right prior for
+    # an orbit. (If we ever ingest an unordered image set, switch back to exhaustive_matcher.)
+    subprocess.run(["colmap", "sequential_matcher", "--database_path", str(db),
+                    "--SequentialMatching.overlap", "10"], check=True)
     subprocess.run(["colmap", "mapper", "--database_path", str(db), "--image_path", str(frames_dir),
                     "--output_path", str(work / "sparse")], check=True)
     imgs = work / "images"
