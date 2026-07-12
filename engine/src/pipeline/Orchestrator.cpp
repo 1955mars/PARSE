@@ -42,13 +42,19 @@ Mesh boxMesh(const Eigen::Vector3f& lo, const Eigen::Vector3f& hi) {
 }
 
 const ObjectCluster* pickTarget(const ObjectSet& os, const std::string& label) {
-    const ObjectCluster* best = nullptr;
+    const ObjectCluster* match = nullptr;   // smallest label match (a named object, not a big surface)
+    const ObjectCluster* biggest = nullptr;  // fallback when nothing matches the label
     for (const auto& o : os.objects) {
         if (o.id == ObjectSet::kBackgroundId) continue;
-        if (!label.empty() && o.semantic_label == label) return &o;
-        if (!best || o.splat_indices.size() > best->splat_indices.size()) best = &o;
+        // substring match so "table" hits an instance the VLM named "wooden table"; among several
+        // matches prefer the smaller (a table, not the paving both got tagged "table"). Deterministic.
+        if (!label.empty() && !o.semantic_label.empty() &&
+            o.semantic_label.find(label) != std::string::npos &&
+            (!match || o.splat_indices.size() < match->splat_indices.size()))
+            match = &o;
+        if (!biggest || o.splat_indices.size() > biggest->splat_indices.size()) biggest = &o;
     }
-    return best;
+    return match ? match : biggest;
 }
 
 const ObjectCluster* background(const ObjectSet& os) {
@@ -131,9 +137,27 @@ Result<std::vector<std::int32_t>> loadInstances(const std::string& path, std::si
     return R::ok(ids);
 }
 
+// Read per-instance semantic labels ("<id>\t<label>" per line) from the VLM labeler (splat_labels.py),
+// keyed by original instance id. Best-effort: a missing/garbled file just leaves labels empty.
+std::unordered_map<std::int32_t, std::string> loadLabels(const std::string& path) {
+    std::unordered_map<std::int32_t, std::string> m;
+    std::ifstream f(path);
+    std::string line;
+    while (std::getline(f, line)) {
+        const std::size_t tab = line.find('\t');
+        if (tab == std::string::npos) continue;
+        try {
+            m[std::stoi(line.substr(0, tab))] = line.substr(tab + 1);
+        } catch (...) { /* skip malformed line */ }
+    }
+    return m;
+}
+
 // Build the ObjectSet straight from instance ids, bypassing the geometric SegmentationModule. The
-// largest instance is the background/support (kBackgroundId); the rest are candidate objects.
-ObjectSet objectSetFromInstances(const GaussianCloud& cloud, const std::vector<std::int32_t>& ids) {
+// largest instance is the background/support (kBackgroundId); the rest are candidate objects, tagged
+// with their VLM semantic label so a prompt ("move the table") can select the right one.
+ObjectSet objectSetFromInstances(const GaussianCloud& cloud, const std::vector<std::int32_t>& ids,
+                                 const std::unordered_map<std::int32_t, std::string>& labels) {
     std::unordered_map<std::int32_t, ObjectCluster> by_id;
     for (std::size_t i = 0; i < cloud.splats.size(); ++i) {
         const std::int32_t id = ids[i];
@@ -149,6 +173,8 @@ ObjectSet objectSetFromInstances(const GaussianCloud& cloud, const std::vector<s
     ObjectSet os;
     for (auto& [id, c] : by_id) {
         c.id = (id == bg_id) ? ObjectSet::kBackgroundId : (id + 1);  // +1: keep non-bg ids off 0
+        auto it = labels.find(id);
+        if (it != labels.end()) c.semantic_label = it->second;
         os.objects.push_back(std::move(c));
     }
     return os;
@@ -169,8 +195,12 @@ Result<BuiltScene> buildScene(const PipelineRequest& req, const Context& ctx) {
     if (!req.instances_path.empty()) {
         auto ids = loadInstances(req.instances_path, ir.value().cloud.splats.size());
         if (!ids) return R::err(ids.error());
-        objset = objectSetFromInstances(ir.value().cloud, ids.value());
-        ctx.log("segmentation: " + std::to_string(objset.objects.size()) + " instances (from file)");
+        const auto labels = req.instance_labels_path.empty()
+                                ? std::unordered_map<std::int32_t, std::string>{}
+                                : loadLabels(req.instance_labels_path);
+        objset = objectSetFromInstances(ir.value().cloud, ids.value(), labels);
+        ctx.log("segmentation: " + std::to_string(objset.objects.size()) + " instances (from file), " +
+                std::to_string(labels.size()) + " labelled");
     } else {
         SegmentationModule seg;
         auto os = seg.run(ir.value().cloud, ctx);
