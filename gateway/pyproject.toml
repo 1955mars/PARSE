@@ -1,0 +1,24 @@
+[project]
+name = "parse-gateway"
+version = "0.1.0"
+description = "PARSE API gateway — ties recon (scene.ply) → engine (rearrange) → RearrangeResult"
+requires-python = ">=3.10"
+# Thin, permissive-only (MIT/Apache-2.0), matching the project's shipping-path license policy.
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[project.scripts]
+parse-gateway = "parse_gateway.__main__:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["parse_gateway"]
