@@ -54,6 +54,33 @@ const ObjectCluster* background(const ObjectSet& os) {
     return nullptr;
 }
 
+// The surface the target actually rests on: the highest background splat within the target's XZ
+// footprint, at or below its underside (+y is up). This is the real support — unlike the top of the
+// whole background AABB, which on a real capture is the top of the *scene* (sky/ceiling), so the object
+// gets dropped from above everything and falls through. Falls back to the AABB top (M0 behaviour) if
+// nothing is found beneath the object.
+float findSupportTop(const GaussianCloud& cloud, const ObjectCluster& target, const ObjectCluster& bg) {
+    const Eigen::AlignedBox3f& tb = target.bounds;
+    const Eigen::Vector3f sz = tb.sizes();
+    const float mx = 0.15f * std::max(sz.x(), sz.z());          // expand the footprint a touch
+    const float x0 = tb.min().x() - mx, x1 = tb.max().x() + mx;
+    const float z0 = tb.min().z() - mx, z1 = tb.max().z() + mx;
+    const float ceiling = tb.min().y() + 0.10f * sz.y();        // "beneath" = up to just above the underside
+    bool found = false;
+    float top = 0.f;
+    for (std::uint32_t i : bg.splat_indices) {
+        const Eigen::Vector3f& m = cloud.splats[i].mean;
+        if (m.x() >= x0 && m.x() <= x1 && m.z() >= z0 && m.z() <= z1 && m.y() <= ceiling) {
+            top = found ? std::max(top, m.y()) : m.y();
+            found = true;
+        }
+    }
+    // Fallback: no background beneath the object (segmentation was messy, or it's the ground itself).
+    // Rest it at its own captured underside — it was already resting on something there — NOT at the top
+    // of the scene, which drops it from the sky and it falls through everything.
+    return found ? top : tb.min().y();
+}
+
 // The M0 scene: a static support box from the background bounds + the target's extracted mesh,
 // lifted so its lowest point starts a small gap above the support. Shared by runM0 (drop-to-rest)
 // and runRearrange (prompt-driven relocation), which differ only in what they do with this scene.
@@ -113,7 +140,9 @@ Result<BuiltScene> buildScene(const PipelineRequest& req, const Context& ctx) {
     if (!mr) return R::err(mr.error());
     const Mesh& targetMesh = mr.value();
 
-    const float tableTop = bg->bounds.max().y();
+    const float tableTop = findSupportTop(ir.value().cloud, *target, *bg);
+    ctx.log("orchestrator: target extent=" + std::to_string(target->bounds.sizes().maxCoeff()) +
+            "m, support height=" + std::to_string(tableTop));
     float targetMinY = std::numeric_limits<float>::infinity();
     for (const auto& v : targetMesh.verts) targetMinY = std::min(targetMinY, v.y());
     constexpr float kDropGap = 5e-3f;  // m
@@ -121,7 +150,14 @@ Result<BuiltScene> buildScene(const PipelineRequest& req, const Context& ctx) {
 
     SceneObject table;
     table.id = ObjectSet::kBackgroundId;
-    table.mesh = boxMesh(bg->bounds.min(), bg->bounds.max());
+    // Support collider = a horizontal slab across the background footprint whose TOP is the surface the
+    // object rests on (tableTop). Capping at tableTop instead of the AABB top is the fix: the object
+    // now sits on the real support plane and can be rearranged across it, instead of being dropped from
+    // the top of the scene. Fixed thickness so it can't fall through and stays valid at any height.
+    const float slabThickness = std::max(0.15f, 0.05f * bg->bounds.sizes().maxCoeff());
+    const Eigen::Vector3f supMin(bg->bounds.min().x(), tableTop - slabThickness, bg->bounds.min().z());
+    const Eigen::Vector3f supMax(bg->bounds.max().x(), tableTop, bg->bounds.max().z());
+    table.mesh = boxMesh(supMin, supMax);
     table.material.is_static = true;
     table.material.friction = 0.6f;
     table.material.restitution = 0.0f;
