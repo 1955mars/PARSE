@@ -100,19 +100,24 @@ struct ContentView: View {
             }
             .navigationTitle("PARSE")
             .sheet(isPresented: $showCamera) {
-                CameraVideoPicker { url in pickedVideo = url }
+                CameraVideoPicker { url in pickedVideo = CaptureStore.persist(url) }
                     .ignoresSafeArea()
             }
             .fullScreenCover(isPresented: $showGuided) {
-                GuidedCaptureView { url in pickedVideo = url }
+                GuidedCaptureView { url in pickedVideo = CaptureStore.persist(url) }
             }
             .onChange(of: photoItem) { _, item in
                 guard let item else { return }
                 Task {
                     if let movie = try? await item.loadTransferable(type: Movie.self) {
-                        pickedVideo = movie.url
+                        pickedVideo = CaptureStore.persist(movie.url)
                     }
                 }
+            }
+            .task {
+                // Restore the last capture so it survives an app relaunch (e.g. quitting to fix
+                // connectivity, then reopening to submit).
+                if pickedVideo == nil { pickedVideo = CaptureStore.latest() }
             }
         }
     }
