@@ -4,11 +4,14 @@
 #include <fstream>
 #include <iomanip>
 #include <limits>
+#include <memory>
 #include <sstream>
 
 #include "engine/modules/ingest/IngestModule.h"
 #include "engine/modules/segmentation/SegmentationModule.h"
 #include "engine/modules/mesh/MeshExtractionModule.h"
+#include "engine/modules/material/MaterialModule.h"
+#include "engine/modules/material/MaterialClassifier.h"
 #include "engine/modules/physics/PhysicsModule.h"
 #include "engine/modules/rearrange/RearrangeModule.h"
 #include "engine/modules/render/RenderModule.h"
@@ -169,6 +172,28 @@ Result<std::string> writeResultJson(const std::string& path, const std::string& 
     return R::ok(path);
 }
 
+// Replace the target's hand-set physical props with inferred ones when a classifier is injected
+// (e.g. the VLM path). Best-effort: on any failure we keep the defaults so the pipeline still runs.
+// is_static stays false — the target is the object being moved.
+void applyMaterialToTarget(SceneGraph& scene, const std::string& crop_path,
+                           const std::shared_ptr<const MaterialClassifier>& classifier,
+                           const Context& ctx) {
+    if (!classifier || scene.objects.size() < 2) return;
+    MaterialModule material(classifier);
+    MaterialRequest mreq{scene.objects[1].mesh, crop_path};
+    auto mr = material.run(mreq, ctx);
+    if (!mr) {
+        ctx.log("orchestrator: material classify failed (" + mr.error().message + ") -> keeping defaults");
+        return;
+    }
+    MaterialProps& m = scene.objects[1].material;
+    m.density_kg_m3 = mr.value().density_kg_m3;
+    m.friction = mr.value().friction;
+    m.restitution = mr.value().restitution;
+    m.material_name = mr.value().material_name;
+    ctx.log("orchestrator: material -> " + m.material_name);
+}
+
 }  // namespace
 
 Result<std::string> Orchestrator::runM0(const PipelineRequest& req, const Context& ctx) {
@@ -177,6 +202,7 @@ Result<std::string> Orchestrator::runM0(const PipelineRequest& req, const Contex
     auto bs = buildScene(req, ctx);
     if (!bs) return R::err(bs.error());
     SceneGraph scene = bs.value().scene;
+    applyMaterialToTarget(scene, req.object_crop_path, material_classifier_, ctx);
 
     // Drop the target to rest on the support.
     PhysicsRequest preq;
@@ -203,7 +229,8 @@ Result<std::string> Orchestrator::runRearrange(const PipelineRequest& req, const
 
     auto bs = buildScene(req, ctx);
     if (!bs) return R::err(bs.error());
-    const SceneGraph& scene = bs.value().scene;
+    SceneGraph scene = bs.value().scene;
+    applyMaterialToTarget(scene, req.object_crop_path, material_classifier_, ctx);
 
     RearrangeModule rearrange;
     auto cand = rearrange.run({scene, req.prompt, 3}, ctx);
