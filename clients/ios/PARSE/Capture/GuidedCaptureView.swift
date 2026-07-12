@@ -84,30 +84,33 @@ struct GuidedCaptureView: View {
 
     @ViewBuilder private var controls: some View {
         if !controller.placed {
-            // Placement stage — the AR view's tap gesture drops the guide; nothing to press here.
+            // Placement stage — the AR view's tap gesture drops the guide, which starts recording.
             Color.clear.frame(height: 0)
-        } else if !controller.isRecording {
-            Button { controller.startRecording() } label: {
-                Label("Start recording", systemImage: "record.circle")
+        } else {
+            VStack(spacing: 10) {
+                if controller.isRecording {
+                    // Recording started automatically on placement, so the whole orbit is captured.
+                    Label("REC", systemImage: "record.circle.fill")
+                        .font(.subheadline.weight(.bold))
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(.red.opacity(0.9), in: Capsule())
+                        .foregroundStyle(.white)
+                        .symbolEffect(.pulse, options: .repeating)
+                }
+                Button(action: finish) {
+                    HStack {
+                        if finishing { ProgressView().tint(.white).padding(.trailing, 4) }
+                        Label(controller.isComplete ? "Done — coverage complete" : "Done (finish early)",
+                              systemImage: "checkmark.circle.fill")
+                    }
                     .font(.headline).frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
-                    .background(.red, in: RoundedRectangle(cornerRadius: 16))
+                    .background(controller.isComplete ? Color.green : Color.blue,
+                                in: RoundedRectangle(cornerRadius: 16))
                     .foregroundStyle(.white)
-            }
-        } else {
-            Button(action: finish) {
-                HStack {
-                    if finishing { ProgressView().tint(.white).padding(.trailing, 4) }
-                    Label(controller.isComplete ? "Done — coverage complete" : "Done (finish early)",
-                          systemImage: "checkmark.circle.fill")
                 }
-                .font(.headline).frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-                .background(controller.isComplete ? Color.green : Color.blue,
-                            in: RoundedRectangle(cornerRadius: 16))
-                .foregroundStyle(.white)
+                .disabled(finishing)
             }
-            .disabled(finishing)
         }
     }
 
