@@ -20,7 +20,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macOS runners bill at 10× minutes, so PRs run ubuntu only; pushes to main run both
+        # (keeps Apple-Silicon coverage on the integration branch without burning quota per PR).
+        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest","macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
     env:
       # GitHub-hosted runners ship vcpkg at VCPKG_INSTALLATION_ROOT.
       VCPKG_ROOT: ${{ github.workspace }}/vcpkg-root
