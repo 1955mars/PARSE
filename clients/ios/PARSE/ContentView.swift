@@ -11,6 +11,7 @@ struct ContentView: View {
     @State private var photoItem: PhotosPickerItem?
     @State private var showCamera = false
     @State private var showGuided = false
+    @State private var showRoom = false
 
     private var canSubmit: Bool {
         pickedVideo != nil && !prompt.trimmingCharacters(in: .whitespaces).isEmpty && !vm.isBusy
@@ -38,9 +39,12 @@ struct ContentView: View {
                 }
 
                 Section {
-                    Button { showGuided = true } label: {
-                        Label("Guided capture", systemImage: "camera.viewfinder")
+                    Button { showRoom = true } label: {
+                        Label("Scan room (LiDAR)", systemImage: "cube.transparent")
                             .fontWeight(.semibold)
+                    }
+                    Button { showGuided = true } label: {
+                        Label("Guided capture (object)", systemImage: "camera.viewfinder")
                     }
                     Button { showCamera = true } label: {
                         Label("Record video", systemImage: "video.fill")
@@ -55,7 +59,7 @@ struct ContentView: View {
                 } header: {
                     Text("Capture")
                 } footer: {
-                    Text("Guided capture overlays cues that steer you around the object for full coverage.")
+                    Text("Scan room paints the LiDAR mesh as you sweep and exports camera poses + points so the server can skip COLMAP. Guided capture is for a single object.")
                 }
 
                 Section {
@@ -105,6 +109,13 @@ struct ContentView: View {
             }
             .fullScreenCover(isPresented: $showGuided) {
                 GuidedCaptureView { url in pickedVideo = CaptureStore.persist(url) }
+            }
+            .fullScreenCover(isPresented: $showRoom) {
+                RoomCaptureView { video, _ in
+                    // The export bundle (poses + points) is saved under Documents/RoomScans for the
+                    // SfM-free path; today's upload still uses the recorded video.
+                    if let video { pickedVideo = CaptureStore.persist(video) }
+                }
             }
             .onChange(of: photoItem) { _, item in
                 guard let item else { return }
