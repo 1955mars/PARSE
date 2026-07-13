@@ -20,6 +20,22 @@ python -m recon.pipeline --frames /path/to/images --out out/
 ```
 Writes `out/scene.ply` + `out/cameras.json`. `--num-downscales N` trades quality for speed.
 
+## ARKit / LiDAR capture → skip SfM (`arkit_to_colmap`)
+A LiDAR iPhone already computes a **metric, gravity-aligned camera pose per frame** and a depth point
+cloud — the exact thing COLMAP's SfM re-derives (slowly, and it *fragments* on hard handheld captures:
+"no good initial image pair"). `recon.arkit_to_colmap` writes ARKit's poses + points straight into a
+COLMAP-format model, so msplat trains on it via the existing `--colmap` path — **no SfM run**.
+
+```bash
+# capture.json = on-device export {intrinsics, frames:[{name, transform(4x4 ARKit c2w)}], points}
+python -m recon.arkit_to_colmap capture.json --images frames/ --out colmap/
+python -m recon.pipeline --colmap colmap/ --out out/          # msplat, seconds, deterministic
+```
+Wins: seconds not minutes, never fails to initialize, **real metric scale** (drop `--normalize-scale`
+guesswork) and **+Y-up gravity alignment** for free. The camera-axis change of basis (ARKit -Z-forward
+→ COLMAP +Z-forward) is pinned by `tests/test_arkit_to_colmap.py`. Poses can drift on large captures —
+optionally refine later with a COLMAP bundle-adjust *seeded* by these poses.
+
 ## Splat re-render after rearrange (M1-4)
 `tools/splat_render.py` rasterizes any 3DGS `.ply` on the CPU (permissive: numpy + Pillow, no CUDA).
 Unlike a trainer, it renders an *edited* cloud — so we can move an object's Gaussians and re-render
