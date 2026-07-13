@@ -31,7 +31,7 @@ class Settings:
             recon_python=os.environ.get("PARSE_RECON_PYTHON", sys.executable),
             ffmpeg=os.environ.get("PARSE_FFMPEG", "ffmpeg"),
             frame_fps=float(os.environ.get("PARSE_FRAME_FPS", "2")),
-            recon_iterations=int(os.environ.get("PARSE_RECON_ITERATIONS", "7000")),
+            recon_iterations=int(os.environ.get("PARSE_RECON_ITERATIONS", "30000")),
             recon_num_downscales=int(os.environ.get("PARSE_RECON_DOWNSCALES", "1")),
             material_vlm_cmd=os.environ.get("PARSE_MATERIAL_VLM", ""),
             splat_render_py=os.environ.get(
