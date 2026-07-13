@@ -43,16 +43,23 @@ def stub_pipeline(job: Job, settings: Settings, video_path: Path) -> dict:
     return result
 
 
-def make_client(pipeline=stub_pipeline, tmp_path=None):
+def make_client(pipeline=stub_pipeline, bundle_pipeline=stub_pipeline, tmp_path=None):
     settings = Settings(jobs_dir=Path(tmp_path), engine_bin="parse", recon_python="python",
                         ffmpeg="ffmpeg", frame_fps=2, recon_iterations=7000, recon_num_downscales=1,
                         material_vlm_cmd="", splat_render_py="splat_render.py")
-    return TestClient(create_app(settings=settings, pipeline=pipeline, executor=InlineExecutor()))
+    return TestClient(create_app(settings=settings, pipeline=pipeline,
+                                 bundle_pipeline=bundle_pipeline, executor=InlineExecutor()))
 
 
 def _post(client, prompt="move the mug to the other side", obj="mug"):
     return client.post("/v1/scenes",
                        files={"video": ("capture.mp4", io.BytesIO(b"fake-video-bytes"), "video/mp4")},
+                       data={"prompt": prompt, "object": obj})
+
+
+def _post_bundle(client, prompt="move the table", obj="table"):
+    return client.post("/v1/scenes",
+                       files={"bundle": ("scan.zip", io.BytesIO(b"fake-zip-bytes"), "application/zip")},
                        data={"prompt": prompt, "object": obj})
 
 
@@ -79,6 +86,36 @@ def test_full_flow_returns_result(tmp_path):
 def test_empty_prompt_rejected(tmp_path):
     r = _post(make_client(tmp_path=tmp_path), prompt="   ")
     assert r.status_code == 422
+
+
+def test_bundle_routes_to_bundle_pipeline(tmp_path):
+    seen = {}
+
+    def bundle_pipe(job, settings, path):
+        seen["path"] = path                       # the ARKit fast path ran, not the video one
+        return stub_pipeline(job, settings, path)
+
+    def video_pipe(job, settings, path):
+        raise AssertionError("bundle upload must not hit the video pipeline")
+
+    client = make_client(pipeline=video_pipe, bundle_pipeline=bundle_pipe, tmp_path=tmp_path)
+    r = _post_bundle(client)
+    assert r.status_code == 202
+    scene_id = r.json()["scene_id"]
+    assert client.get(f"/v1/scenes/{scene_id}").json()["status"] == Status.DONE.value
+    assert seen["path"].suffix == ".zip"          # saved as a zip, routed by is_bundle
+
+
+def test_requires_exactly_one_of_video_or_bundle(tmp_path):
+    client = make_client(tmp_path=tmp_path)
+    # neither
+    assert client.post("/v1/scenes", data={"prompt": "x", "object": ""}).status_code == 422
+    # both
+    both = client.post("/v1/scenes",
+                       files={"video": ("v.mp4", io.BytesIO(b"v"), "video/mp4"),
+                              "bundle": ("s.zip", io.BytesIO(b"z"), "application/zip")},
+                       data={"prompt": "x", "object": ""})
+    assert both.status_code == 422
 
 
 def test_unknown_scene_404(tmp_path):
