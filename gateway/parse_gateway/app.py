@@ -1,7 +1,10 @@
 """PARSE gateway — thin FastAPI service. Accepts a capture, runs recon → engine asynchronously,
 and serves the RearrangeResult + rendered image + reconstructed splat.
 
-  POST /v1/scenes            multipart: video, prompt, object?   → 202 {scene_id, status}
+  POST /v1/scenes            multipart: prompt, object?, and one of:
+                               video  → COLMAP path, or
+                               bundle → ARKit/LiDAR fast path (frames+poses+points zip, no SfM)
+                             → 202 {scene_id, status}
   GET  /v1/scenes/{id}       → {status, result?, render_url?, scene_url?, error?}
   GET  /v1/scenes/{id}/render.png
   GET  /v1/scenes/{id}/scene.ply
@@ -23,13 +26,14 @@ from fastapi.responses import FileResponse
 
 from .config import Settings
 from .jobs import Job, JobStore, Status
-from .pipeline import PipelineError, run_pipeline
+from .pipeline import PipelineError, run_pipeline, run_pipeline_bundle
 
 Pipeline = Callable[[Job, Settings, Path], dict]
 
 
 def create_app(settings: Optional[Settings] = None,
                pipeline: Pipeline = run_pipeline,
+               bundle_pipeline: Pipeline = run_pipeline_bundle,
                executor: Optional[Executor] = None) -> FastAPI:
     settings = settings or Settings.from_env()
     settings.jobs_dir.mkdir(parents=True, exist_ok=True)
@@ -39,9 +43,10 @@ def create_app(settings: Optional[Settings] = None,
 
     app = FastAPI(title="PARSE gateway", version="0.1.0")
 
-    def _process(job: Job, video_path: Path) -> None:
+    def _process(job: Job, input_path: Path, is_bundle: bool) -> None:
         try:
-            result = pipeline(job, settings, video_path)
+            fn = bundle_pipeline if is_bundle else pipeline
+            result = fn(job, settings, input_path)
             job.touch(status=Status.DONE, result=result)
         except PipelineError as e:
             job.touch(status=Status.ERROR, error=str(e))
@@ -53,21 +58,29 @@ def create_app(settings: Optional[Settings] = None,
         return {"ok": True}
 
     @app.post("/v1/scenes", status_code=202)
-    async def create_scene(video: UploadFile = File(...),
-                           prompt: str = Form(...),
-                           object: str = Form("")) -> dict:
+    async def create_scene(prompt: str = Form(...),
+                           object: str = Form(""),
+                           video: Optional[UploadFile] = File(None),
+                           bundle: Optional[UploadFile] = File(None)) -> dict:
+        # `bundle` is the ARKit/LiDAR fast path (frames + poses + points, no SfM); `video` is the
+        # COLMAP fallback. Exactly one must be supplied.
         if not prompt.strip():
             raise HTTPException(422, "prompt must not be empty")
+        if (video is None) == (bundle is None):
+            raise HTTPException(422, "provide exactly one of `video` or `bundle`")
+        upload = bundle or video
+        is_bundle = bundle is not None
         scene_id = uuid.uuid4().hex[:12]
         wd = settings.jobs_dir / scene_id
         wd.mkdir(parents=True, exist_ok=True)
-        video_path = wd / ("upload" + Path(video.filename or "").suffix)
-        with video_path.open("wb") as f:
-            shutil.copyfileobj(video.file, f)
+        suffix = ".zip" if is_bundle else (Path(video.filename or "").suffix or ".mp4")
+        input_path = wd / ("upload" + suffix)
+        with input_path.open("wb") as f:
+            shutil.copyfileobj(upload.file, f)
 
         job = Job(scene_id=scene_id, prompt=prompt, target_label=object, workdir=wd)
         store.add(job)
-        pool.submit(_process, job, video_path)
+        pool.submit(_process, job, input_path, is_bundle)
         return {"scene_id": scene_id, "status": job.status.value}
 
     @app.get("/v1/scenes/{scene_id}")
