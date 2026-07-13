@@ -103,10 +103,35 @@ def from_colmap(colmap_dir, out_dir, iterations: int = 7000, num_downscales: int
     return ply, cams
 
 
-def reconstruct(frames_dir, out_dir, **train_kw):
-    """Full path: frames → COLMAP SfM → msplat → artifact. Requires the `colmap` CLI on PATH."""
+def _subsample_frames(frames_dir: Path, dest: Path, max_frames: int) -> Path:
+    """If `frames_dir` holds more than `max_frames` images, uniformly pick `max_frames` of them into
+    `dest` (symlinks) and return `dest`; otherwise return `frames_dir` unchanged. Keeps the temporal
+    order so COLMAP still sees a coherent sweep."""
+    imgs = sorted(p for p in frames_dir.iterdir() if p.suffix.lower() in (".jpg", ".jpeg", ".png"))
+    if len(imgs) <= max_frames:
+        return frames_dir
+    stride = len(imgs) / max_frames
+    keep = [imgs[int(i * stride)] for i in range(max_frames)]
+    dest.mkdir(parents=True, exist_ok=True)
+    for p in keep:
+        link = dest / p.name
+        if not link.exists():
+            link.symlink_to(p.resolve())
+    return dest
+
+
+def reconstruct(frames_dir, out_dir, max_frames: int = 150, **train_kw):
+    """Full path: frames → COLMAP SfM → msplat → artifact. Requires the `colmap` CLI on PATH.
+
+    Handheld video oversamples: a 2-minute capture yields hundreds of near-duplicate frames. That
+    makes exhaustive matching (O(n^2)) stall on CPU, but *sequential* matching only compares near
+    neighbours (tiny baseline) and often fails to bootstrap SfM ("no good initial image pair"). So we
+    uniformly subsample to ~`max_frames` and match them **exhaustively** — few enough pairs to be
+    fast, yet exhaustive gives COLMAP the wide-baseline pairs it needs to initialise. (On a LiDAR
+    iPhone this whole step is skipped; see recon.arkit_to_colmap.)"""
     frames_dir, out_dir = Path(frames_dir), Path(out_dir)
     work = out_dir / "colmap"; (work / "sparse").mkdir(parents=True, exist_ok=True)
+    frames_dir = _subsample_frames(frames_dir, work / "frames", max_frames)
     db = work / "database.db"
     subprocess.run(["colmap", "feature_extractor", "--database_path", str(db),
                     "--image_path", str(frames_dir)], check=True)
