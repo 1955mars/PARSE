@@ -99,8 +99,35 @@ def from_colmap(colmap_dir, out_dir, iterations: int = 7000, num_downscales: int
         ds, msplat.TrainingConfig(iterations=iterations, num_downscales=num_downscales))
     trainer.train(lambda s: None, callback_every=max(1, iterations // 10))
     trainer.export_ply(str(ply))
+    _render_preview(trainer, ds, out_dir)                 # real msplat renders + metrics (best-effort)
     write_cameras_json(_find_sparse(colmap_dir), cams, scene_ply="scene.ply")
     return ply, cams
+
+
+def _render_preview(trainer, ds, out_dir: Path, n_views: int = 3) -> None:
+    """Render a few real views of the reconstruction with msplat's OWN renderer (not the CPU rasterizer,
+    which mis-renders trained splats), plus held-out quality metrics. Best-effort: any failure is
+    swallowed so it never breaks the pipeline. Writes preview_*.png + metrics.json into out_dir."""
+    try:
+        import json
+        import numpy as np
+        from PIL import Image
+        n = int(getattr(ds, "num_train", 0))
+        if n <= 0:
+            return
+        idxs = sorted({0, n // 4, n // 2, (3 * n) // 4, n - 1})[:n_views + 2]
+        for i in idxs:
+            img = np.asarray(trainer.render(int(i), use_test=False), dtype=np.float32)   # (H,W,3) [0,1]
+            Image.fromarray((np.clip(img, 0, 1) * 255).astype("uint8")).save(
+                str(out_dir / f"preview_{int(i):04d}.png"))
+        try:
+            metrics = dict(trainer.evaluate())            # {psnr, ssim, l1}
+            (out_dir / "metrics.json").write_text(json.dumps(metrics))
+            print(f"preview: {len(idxs)} views, metrics={metrics}")
+        except Exception as e:
+            print(f"preview metrics skipped: {e}")
+    except Exception as e:
+        print(f"preview render skipped: {e}")
 
 
 def _subsample_frames(frames_dir: Path, dest: Path, max_frames: int) -> Path:
