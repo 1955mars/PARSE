@@ -26,14 +26,27 @@ struct GatewayClient {
         self.baseURL = url
     }
 
-    /// POST /v1/scenes (multipart) → scene_id
+    /// POST /v1/scenes (multipart, `video`) → scene_id — the COLMAP path.
     func createScene(videoURL: URL, prompt: String, object: String) async throws -> String {
+        try await postScene(fileField: "video", fileURL: videoURL, contentType: "video/mp4",
+                            prompt: prompt, object: object)
+    }
+
+    /// POST /v1/scenes (multipart, `bundle` zip) → scene_id — the ARKit/LiDAR fast path (no SfM).
+    func createScene(bundleZip: URL, prompt: String, object: String) async throws -> String {
+        try await postScene(fileField: "bundle", fileURL: bundleZip, contentType: "application/zip",
+                            prompt: prompt, object: object)
+    }
+
+    private func postScene(fileField: String, fileURL: URL, contentType: String,
+                           prompt: String, object: String) async throws -> String {
         var req = URLRequest(url: baseURL.appendingPathComponent("v1/scenes"))
         req.httpMethod = "POST"
         let boundary = "parse-\(UUID().uuidString)"
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
 
-        let body = try multipartBody(boundary: boundary, videoURL: videoURL, prompt: prompt, object: object)
+        let body = try multipartBody(boundary: boundary, fileField: fileField, fileURL: fileURL,
+                                     contentType: contentType, prompt: prompt, object: object)
         let (data, resp) = try await URLSession.shared.upload(for: req, from: body)
         try Self.check(resp, data)
         do {
@@ -61,18 +74,19 @@ struct GatewayClient {
 
     // MARK: - helpers
 
-    private func multipartBody(boundary: String, videoURL: URL, prompt: String, object: String) throws -> Data {
+    private func multipartBody(boundary: String, fileField: String, fileURL: URL,
+                               contentType: String, prompt: String, object: String) throws -> Data {
         var body = Data()
         func field(_ name: String, _ value: String) {
             body.append("--\(boundary)\r\n")
             body.append("Content-Disposition: form-data; name=\"\(name)\"\r\n\r\n")
             body.append("\(value)\r\n")
         }
-        let videoData = try Data(contentsOf: videoURL)
+        let fileData = try Data(contentsOf: fileURL)
         body.append("--\(boundary)\r\n")
-        body.append("Content-Disposition: form-data; name=\"video\"; filename=\"\(videoURL.lastPathComponent)\"\r\n")
-        body.append("Content-Type: video/mp4\r\n\r\n")
-        body.append(videoData)
+        body.append("Content-Disposition: form-data; name=\"\(fileField)\"; filename=\"\(fileURL.lastPathComponent)\"\r\n")
+        body.append("Content-Type: \(contentType)\r\n\r\n")
+        body.append(fileData)
         body.append("\r\n")
         field("prompt", prompt)
         field("object", object)

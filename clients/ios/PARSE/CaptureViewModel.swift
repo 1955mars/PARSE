@@ -23,7 +23,26 @@ final class CaptureViewModel: ObservableObject {
             fail("Gateway URL is invalid — use http://<mac-ip>:8000"); return
         }
         resultImage = nil; scores = []; physicallyValid = nil
-        task = Task { await run(client: client, videoURL: videoURL, prompt: prompt, object: object) }
+        task = Task {
+            await run(client: client) {
+                try await client.createScene(videoURL: videoURL, prompt: prompt, object: object)
+            }
+        }
+    }
+
+    /// ARKit/LiDAR fast path: zip the room-scan bundle (frames + poses + points) and upload it as
+    /// `bundle` so the server skips COLMAP SfM.
+    func startBundle(bundleDir: URL, prompt: String, object: String, baseURLString: String) {
+        guard let client = GatewayClient(base: baseURLString) else {
+            fail("Gateway URL is invalid — use http://<mac-ip>:8000"); return
+        }
+        resultImage = nil; scores = []; physicallyValid = nil
+        task = Task {
+            await run(client: client) {
+                let zip = try BundleUpload.zip(bundleDir)
+                return try await client.createScene(bundleZip: zip, prompt: prompt, object: object)
+            }
+        }
     }
 
     func cancel() {
@@ -32,10 +51,10 @@ final class CaptureViewModel: ObservableObject {
         statusText = ""
     }
 
-    private func run(client: GatewayClient, videoURL: URL, prompt: String, object: String) async {
+    private func run(client: GatewayClient, upload: @escaping () async throws -> String) async {
         do {
             phase = .uploading; statusText = "Uploading capture…"
-            let sceneId = try await client.createScene(videoURL: videoURL, prompt: prompt, object: object)
+            let sceneId = try await upload()
             phase = .processing; statusText = "Queued…"
 
             while !Task.isCancelled {
@@ -63,7 +82,7 @@ final class CaptureViewModel: ObservableObject {
 
     private static func label(for status: String) -> String {
         switch status {
-        case "reconstructing": return "Reconstructing the scene (COLMAP + splats)…"
+        case "reconstructing": return "Reconstructing the scene (splats)…"
         case "rearranging":    return "Rearranging & rendering…"
         case "done":           return "Done"
         case "error":          return "Failed"
