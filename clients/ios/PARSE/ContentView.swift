@@ -8,13 +8,15 @@ struct ContentView: View {
 
     @StateObject private var vm = CaptureViewModel()
     @State private var pickedVideo: URL?
+    @State private var pickedBundle: URL?     // a room-scan bundle dir → ARKit fast path (preferred)
     @State private var photoItem: PhotosPickerItem?
     @State private var showCamera = false
     @State private var showGuided = false
     @State private var showRoom = false
 
     private var canSubmit: Bool {
-        pickedVideo != nil && !prompt.trimmingCharacters(in: .whitespaces).isEmpty && !vm.isBusy
+        (pickedBundle != nil || pickedVideo != nil)
+            && !prompt.trimmingCharacters(in: .whitespaces).isEmpty && !vm.isBusy
     }
 
     var body: some View {
@@ -52,7 +54,10 @@ struct ContentView: View {
                     PhotosPicker(selection: $photoItem, matching: .videos) {
                         Label("Choose from library", systemImage: "photo.on.rectangle")
                     }
-                    if let v = pickedVideo {
+                    if pickedBundle != nil {
+                        Label("Room scan ready — fast path (LiDAR, no SfM)", systemImage: "bolt.fill")
+                            .font(.footnote).foregroundStyle(.green)
+                    } else if let v = pickedVideo {
                         Label(v.lastPathComponent, systemImage: "checkmark.circle.fill")
                             .font(.footnote).foregroundStyle(.green)
                     }
@@ -104,16 +109,17 @@ struct ContentView: View {
             }
             .navigationTitle("PARSE")
             .sheet(isPresented: $showCamera) {
-                CameraVideoPicker { url in pickedVideo = CaptureStore.persist(url) }
+                CameraVideoPicker { url in pickedVideo = CaptureStore.persist(url); pickedBundle = nil }
                     .ignoresSafeArea()
             }
             .fullScreenCover(isPresented: $showGuided) {
-                GuidedCaptureView { url in pickedVideo = CaptureStore.persist(url) }
+                GuidedCaptureView { url in pickedVideo = CaptureStore.persist(url); pickedBundle = nil }
             }
             .fullScreenCover(isPresented: $showRoom) {
-                RoomCaptureView { video, _ in
-                    // The export bundle (poses + points) is saved under Documents/RoomScans for the
-                    // SfM-free path; today's upload still uses the recorded video.
+                RoomCaptureView { video, bundle in
+                    // Prefer the export bundle (poses + points) → ARKit fast path (no SfM); keep the
+                    // recorded video as a COLMAP fallback.
+                    pickedBundle = bundle
                     if let video { pickedVideo = CaptureStore.persist(video) }
                 }
             }
@@ -122,6 +128,7 @@ struct ContentView: View {
                 Task {
                     if let movie = try? await item.loadTransferable(type: Movie.self) {
                         pickedVideo = CaptureStore.persist(movie.url)
+                        pickedBundle = nil
                     }
                 }
             }
@@ -134,8 +141,11 @@ struct ContentView: View {
     }
 
     private func submit() {
-        guard let v = pickedVideo else { return }
-        vm.start(videoURL: v, prompt: prompt, object: object, baseURLString: gatewayURL)
+        if let bundle = pickedBundle {
+            vm.startBundle(bundleDir: bundle, prompt: prompt, object: object, baseURLString: gatewayURL)
+        } else if let v = pickedVideo {
+            vm.start(videoURL: v, prompt: prompt, object: object, baseURLString: gatewayURL)
+        }
     }
 }
 
