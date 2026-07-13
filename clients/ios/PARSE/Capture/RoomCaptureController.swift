@@ -11,7 +11,7 @@ import UIKit
 ///
 /// Runs its ARSession delegate on the main queue so per-frame work can touch the coverage model, the
 /// SceneKit mesh nodes, and `@Published` state without cross-thread hazards.
-final class RoomCaptureController: NSObject, ObservableObject, ARSessionDelegate, ARSCNViewDelegate {
+final class RoomCaptureController: NSObject, ObservableObject, ARSessionDelegate {
     @Published var isRecording = false
     @Published var coverage: Double = 0
     @Published var coveredCount = 0
@@ -28,6 +28,7 @@ final class RoomCaptureController: NSObject, ObservableObject, ARSessionDelegate
     private let recorder = ARFrameRecorder()
     private var export: CaptureExport?
     private weak var sceneView: ARSCNView?
+    private var meshNodes: [UUID: SCNNode] = [:]
 
     private var pendingRecordStart = false
     private var lastKeyPos: SIMD3<Float>?
@@ -37,16 +38,18 @@ final class RoomCaptureController: NSObject, ObservableObject, ARSessionDelegate
     private var lastStamp: TimeInterval?
 
     // Save a keyframe once the camera has moved / turned enough — good baseline, no near-duplicates.
-    private let keyMoveThreshold: Float = 0.10          // metres
-    private let keyTurnThresholdRad: Float = 8 * .pi / 180
-    private let pointsEveryNKeyframes = 12
+    // Kept fairly wide (a room scan pans constantly): a tight gate produced ~1100 redundant frames,
+    // which bloats the upload and under-trains msplat. These + the hard cap keep it to a few hundred.
+    private let keyMoveThreshold: Float = 0.15          // metres
+    private let keyTurnThresholdRad: Float = 20 * .pi / 180
+    private let maxKeyframes = 250
+    private let pointsEveryNKeyframes = 8
 
     // MARK: - Wiring
 
     func attach(to view: ARSCNView) {
         sceneView = view
-        view.session.delegate = self
-        view.delegate = self
+        view.session.delegate = self          // we own the session delegate → manage mesh nodes ourselves
         view.session.delegateQueue = .main
         view.automaticallyUpdatesLighting = true
         view.rendersMotionBlur = false
@@ -123,6 +126,7 @@ final class RoomCaptureController: NSObject, ObservableObject, ARSessionDelegate
     }
 
     private func maybeSaveKeyframe(frame: ARFrame, camPos: SIMD3<Float>, forward: SIMD3<Float>) {
+        guard (export?.frameCount ?? 0) < maxKeyframes else { return }   // bound the upload/training cost
         let moved = lastKeyPos.map { length(camPos - $0) >= keyMoveThreshold } ?? true
         let turned = lastKeyFwd.map { simd_dot(normalize(forward), normalize($0)) < cos(keyTurnThresholdRad) } ?? true
         guard moved || turned else { return }
@@ -211,20 +215,40 @@ final class RoomCaptureController: NSObject, ObservableObject, ARSessionDelegate
         motionNudge = Double(length(camPos - lp)) / dt > 0.6 ? "Move slower for a clean scan" : nil
     }
 
-    // MARK: - Scene mesh painting (ARSCNViewDelegate)
+    // MARK: - Scene mesh painting (managed via ARSessionDelegate anchor callbacks)
+    //
+    // Because we set `session.delegate = self` (for per-frame recording), ARSCNView no longer
+    // auto-creates nodes for anchors — so `renderer(nodeFor:)` never fires. We therefore build the
+    // mesh nodes ourselves here: one SceneKit node per ARMeshAnchor, placed at the anchor's transform,
+    // its geometry rebuilt as the anchor grows.
 
-    func renderer(_ renderer: SCNSceneRenderer, nodeFor anchor: ARAnchor) -> SCNNode? {
-        guard let mesh = anchor as? ARMeshAnchor else { return nil }
-        let node = SCNNode(geometry: Self.geometry(from: mesh.geometry))
-        return node
+    func session(_ session: ARSession, didAdd anchors: [ARAnchor]) {
+        guard let view = sceneView else { return }
+        for case let mesh as ARMeshAnchor in anchors {
+            let node = SCNNode(geometry: Self.geometry(from: mesh.geometry))
+            node.simdTransform = mesh.transform
+            view.scene.rootNode.addChildNode(node)
+            meshNodes[mesh.identifier] = node
+        }
     }
 
-    func renderer(_ renderer: SCNSceneRenderer, didUpdate node: SCNNode, for anchor: ARAnchor) {
-        guard let mesh = anchor as? ARMeshAnchor else { return }
-        node.geometry = Self.geometry(from: mesh.geometry)
+    func session(_ session: ARSession, didUpdate anchors: [ARAnchor]) {
+        for case let mesh as ARMeshAnchor in anchors {
+            guard let node = meshNodes[mesh.identifier] else { continue }
+            node.geometry = Self.geometry(from: mesh.geometry)
+            node.simdTransform = mesh.transform
+        }
     }
 
-    /// Build a translucent "painted" SceneKit geometry from an ARKit mesh anchor.
+    func session(_ session: ARSession, didRemove anchors: [ARAnchor]) {
+        for a in anchors {
+            meshNodes[a.identifier]?.removeFromParentNode()
+            meshNodes[a.identifier] = nil
+        }
+    }
+
+    /// Build a translucent "painted" SceneKit geometry from an ARKit mesh anchor. Face indices are
+    /// copied (not `bytesNoCopy`) since ARKit may recycle the anchor's buffers after this returns.
     private static func geometry(from mesh: ARMeshGeometry) -> SCNGeometry {
         let verts = mesh.vertices
         let vertexSource = SCNGeometrySource(
@@ -232,17 +256,19 @@ final class RoomCaptureController: NSObject, ObservableObject, ARSessionDelegate
             vertexCount: verts.count, dataOffset: verts.offset, dataStride: verts.stride)
 
         let faces = mesh.faces
-        let data = Data(bytesNoCopy: faces.buffer.contents(), count: faces.buffer.length, deallocator: .none)
+        let data = Data(bytes: faces.buffer.contents(), count: faces.buffer.length)
         let element = SCNGeometryElement(
             data: data, primitiveType: .triangles,
             primitiveCount: faces.count, bytesPerIndex: faces.bytesPerIndex)
 
         let g = SCNGeometry(sources: [vertexSource], elements: [element])
+        // Bright green wireframe — the classic LiDAR-scan look, clearly visible over any real surface.
+        let green = UIColor(red: 0.30, green: 0.95, blue: 0.45, alpha: 1.0)
         let m = SCNMaterial()
         m.lightingModel = .constant
-        m.diffuse.contents = UIColor(red: 0.30, green: 0.82, blue: 0.45, alpha: 0.28)   // green paint
-        m.emission.contents = UIColor(red: 0.30, green: 0.82, blue: 0.45, alpha: 0.18)
-        m.fillMode = .fill
+        m.fillMode = .lines
+        m.diffuse.contents = green
+        m.emission.contents = green
         m.isDoubleSided = true
         g.materials = [m]
         return g
