@@ -34,6 +34,31 @@ xcodebuild -project PARSE.xcodeproj -scheme PARSE \
 Recording a video needs a real device (the Simulator has no camera — use **Choose from library** there).
 **Guided capture** additionally needs ARKit, so it's device-only; it falls back to a message in the Simulator.
 
+## Room capture (LiDAR) — the primary mode
+
+PARSE reorganizes whole **spaces**, so the main capture is a **room scan**, not an object orbit. On a
+LiDAR device the ARKit scene mesh **paints in** over real surfaces as you sweep (the coverage cue); a
+ring tracks how much you've scanned and an arrow points to unscanned walls/corners.
+
+![room capture HUD](https://raw.githubusercontent.com/1955mars/PARSE/feat/room-capture/docs/img/room-capture/hud.jpg)
+
+Crucially it's also a **data source for fast reconstruction**: the same ARKit session exports a bundle
+(`Documents/RoomScans/<id>/`: frame JPEGs + `capture.json` = `{intrinsics, frames:[{name, transform}],
+points}`) that `recon.arkit_to_colmap` turns into a COLMAP model **without running SfM** — seconds, not
+minutes, and no "no good initial pair" failures. Poses come from `ARFrame.camera.transform`, the point
+cloud from unprojected `sceneDepth`.
+
+| File | |
+|---|---|
+| `Capture/RoomCoverageModel.swift` | camera-centric viewing-direction coverage (pure `simd`) |
+| `Capture/RoomCaptureController.swift` | LiDAR ARSession → mesh paint + coverage + record + export |
+| `Capture/CaptureExport.swift` | writes the frames + `capture.json` bundle for `arkit_to_colmap` |
+| `Capture/RoomCaptureView.swift` | AR view + SwiftUI HUD (mesh, coverage ring, gap arrow) |
+
+Today's upload still sends the recorded video (COLMAP fallback); wiring the gateway to consume the
+export bundle (the fast path) is the paired follow-up. RoomPlan object boxes / scene-graph chips (shown
+in the mock) are the next increment.
+
 ## Guided capture
 
 The best captures for 3DGS need dense, all-around coverage. **Guided capture** (`camera.viewfinder`)
